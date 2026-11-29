@@ -26,7 +26,10 @@ concurrency:
 jobs:
   cleanup:
     name: Remove old untagged images
+    # Forks have no images of ours.
+    if: github.repository_owner == 'twive-app'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Login to GitHub Container Registry
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0

@@ -23,13 +23,15 @@ jobs:
   # tag that was checked when it was released.
   checks:
     name: Checks
-    if: "github.event_name == 'release' || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'skip docker') && !contains(github.event.head_commit.message, 'docker skip'))"
+    # Forks don't publish images.
+    if: "github.repository_owner == 'twive-app' && (github.event_name == 'release' || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'skip docker') && !contains(github.event.head_commit.message, 'docker skip')))"
     uses: ./.github/workflows/ci.yml
 
   build-and-push:
     name: Build and Push
     needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -37,7 +39,7 @@ jobs:
       attestations: write
       security-events: write  # vulnerability scan results
     # Runs when the checks passed, or were skipped for the weekly rebuild – not when [skip docker] skipped them.
-    if: "!failure() && !cancelled() && (github.event_name == 'schedule' || needs.checks.result == 'success')"
+    if: "github.repository_owner == 'twive-app' && !failure() && !cancelled() && (github.event_name == 'schedule' || needs.checks.result == 'success')"
     steps:
       # Fetch the latest release tag before checkout and metadata so we can check out the correct ref and tag the image.
       - name: Get latest release tag (scheduled)
