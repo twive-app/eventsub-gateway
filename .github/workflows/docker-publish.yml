@@ -19,12 +19,12 @@ permissions:
   contents: read
 
 jobs:
-  # Typecheck, ESLint, audit and tests of lint.yaml – no image of a red commit. The weekly rebuild uses the tag that
-  # was checked when it was released.
+  # Typecheck, ESLint, audit, tests and the binaries of ci.yml – no image of a red commit. The weekly rebuild uses the
+  # tag that was checked when it was released.
   checks:
     name: Checks
     if: "github.event_name == 'release' || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'skip docker') && !contains(github.event.head_commit.message, 'docker skip'))"
-    uses: ./.github/workflows/lint.yaml
+    uses: ./.github/workflows/ci.yml
 
   build-and-push:
     name: Build and Push

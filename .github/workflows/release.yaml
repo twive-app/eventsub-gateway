@@ -9,10 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  # Typecheck, ESLint, audit and tests of lint.yaml on the tagged commit – a red commit gets no release.
+  # Typecheck, ESLint, audit, tests and the binaries of ci.yml on the tagged commit – a red commit gets no release.
   checks:
     name: Checks
-    uses: ./.github/workflows/lint.yaml
+    uses: ./.github/workflows/ci.yml
 
   release:
     name: Release
