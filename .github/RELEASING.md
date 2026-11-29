@@ -1,8 +1,8 @@
 # Releasing
 
 For maintainers: how a version of the gateway gets from `dev` to a GitHub release and a Docker image. Everything below is
-what the workflows in [`workflows/`](workflows) do – `release.yaml`, `docker-publish.yml`, `build.yaml` and
-`lint.yaml`.
+what the workflows in [`workflows/`](workflows) do – `ci.yml`, `release.yaml`, `docker-publish.yml` and
+`cleanup-images.yaml`.
 
 - [1. Versioning](#1-versioning)
 - [2. Branches](#2-branches)
@@ -38,8 +38,9 @@ release); local builds report `0.0.0`.
 Development happens on `dev`, releases are cut from `main`:
 
 1. Open a pull request `dev` → `main`.
-2. Wait for the checks: *Lint* (typecheck, ESLint, placeholder version, dependency audit, tests with at least 90 %
-   coverage, commit messages, dependency review) and *Build* (both binaries compiled and smoke-tested against Redis).
+2. Wait for the checks of *Continuous Integration* (`ci.yml`): *Typecheck & ESLint* (also placeholder version,
+   dependency audit and tests with at least 90 % coverage), *Dependency review*, *Commit messages* and *Build* (both
+   binaries compiled and smoke-tested against Redis).
 3. Merge with a normal merge commit.
 
 `main` gets no Docker image of its own – its releases become `vX.Y.Z` and `latest`. Every push to `dev` builds the
@@ -57,8 +58,8 @@ image `dev` (see [section 5](#5-automatic-builds-without-a-release)).
    ```
 
 2. **The *Release* workflow runs** (`release.yaml`, on every pushed tag `v*`):
-   1. Runs the checks of `lint.yaml` on the tagged commit (typecheck, ESLint, dependency audit, tests) – a red commit
-      gets no release.
+   1. Runs `ci.yml` on the tagged commit (typecheck, ESLint, dependency audit, tests, binaries with smoke test) – a red
+      commit gets no release.
    2. Checks the tag format and writes its version into `package.json` – an invalid tag stops the run before anything
       is built.
    3. Creates the branch `release/v1.2.3` from the tagged commit and pushes it with the commit
@@ -104,13 +105,12 @@ the channel tags only move with the next prerelease of that channel.
 
 ## 5. Automatic builds without a release
 
-| Trigger                               | Workflow              | Result                                                                                                                                                                                                            |
-|---------------------------------------|-----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Push to `dev`                         | `docker-publish.yml`  | the checks of `lint.yaml`, then the image `dev` with the version `<latest tag>-dev.<short sha>` (SBOM, provenance, vulnerability scan)                                                                            |
-| Sundays 03:00 UTC                     | `cleanup-images.yaml` | old untagged image versions removed, see [Cleanup](#cleanup)                                                                                                                                                      |
-| Push to `main` / `dev`, pull requests | `build.yaml`          | both binaries compiled and smoke-tested (`--version`, start, healthcheck, SIGTERM), uploaded as workflow artifacts – skipped when only docs changed; the check `Build` sums it up                                 |
-| Push to `main` / `dev`, pull requests | `lint.yaml`           | typecheck, ESLint, placeholder version `0.0.0`, `bun audit` (runtime dependencies, high or worse), tests with ≥ 90 % coverage; for pull requests also every commit message (commitlint) and the dependency review |
-| Mondays 00:00 UTC                     | `docker-publish.yml`  | the latest (non-prerelease) release rebuilt with fresh base images: tags `vX.Y.Z` and `latest`                                                                                                                    |
+| Trigger                                        | Workflow              | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+|------------------------------------------------|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Push to `dev`                                  | `docker-publish.yml`  | `ci.yml`, then the image `dev` with the version `<latest tag>-dev.<short sha>` (SBOM, provenance, vulnerability scan)                                                                                                                                                                                                                                                                                                                                         |
+| Sundays 03:00 UTC                              | `cleanup-images.yaml` | old untagged image versions removed, see [Cleanup](#cleanup)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Push to `main` / `dev`, pull requests, by hand | `ci.yml`              | typecheck, ESLint, placeholder version `0.0.0`, `bun audit` (runtime dependencies, high or worse), tests with ≥ 90 % coverage; both binaries compiled and smoke-tested (`--version`, start, healthcheck, SIGTERM) and uploaded as workflow artifacts – skipped when only docs changed, the check `Build` sums it up; for pull requests also every commit message (commitlint) and the dependency review. `release.yaml` and `docker-publish.yml` run it first |
+| Mondays 00:00 UTC                              | `docker-publish.yml`  | the latest (non-prerelease) release rebuilt with fresh base images: tags `vX.Y.Z` and `latest`                                                                                                                                                                                                                                                                                                                                                                |
 
 `skip docker` or `docker skip` in the message of the head commit of a push to `dev` skips the image build.
 Releases and the weekly rebuild always build.
@@ -170,8 +170,8 @@ version (`v1.2.4`) with the fix.
   *Package settings* → *Change visibility* → *Public*. Otherwise `docker pull` needs a login.
 - **Tag ruleset:** *Settings → Rules → Rulesets → New tag ruleset* for `v*` that restricts creations, updates and
   deletions, with maintainers as the only bypass – only they can start a release.
-- **Branch rules:** require the checks *Typecheck & ESLint*, *Commit messages*, *Dependency review* and *Build* for
-  `dev` and `main`. The *Release* workflow pushes `release/*` branches with the `GITHUB_TOKEN` – no ruleset may block
+- **Branch rules:** require the checks *Typecheck & ESLint*, *Commit messages*, *Dependency review* and *Build* (all
+  from `ci.yml`) for `dev` and `main`. The *Release* workflow pushes `release/*` branches with the `GITHUB_TOKEN` – no ruleset may block
   creating them.
 - **Security:** *Settings → Security* (Advanced Security / Code security): enable the dependency graph (the dependency
   review needs it), Dependabot alerts and private vulnerability reporting (`SECURITY.md` links to it).

@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/twive-app/eventsub-gateway/releases/latest"><img src="https://img.shields.io/github/v/release/twive-app/eventsub-gateway?sort=semver&display_name=tag&label=release" alt="latest release" /></a>
   <a href="https://github.com/twive-app/eventsub-gateway/pkgs/container/eventsub-gateway"><img src="https://img.shields.io/badge/image-ghcr.io%2Ftwive--app%2Feventsub--gateway-2496ed?logo=docker&logoColor=fff" alt="docker image" /></a>
-  <a href="https://github.com/twive-app/eventsub-gateway/actions/workflows/build.yaml"><img src="https://img.shields.io/github/actions/workflow/status/twive-app/eventsub-gateway/build.yaml?branch=main&label=build" alt="build" /></a>
+  <a href="https://github.com/twive-app/eventsub-gateway/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/twive-app/eventsub-gateway/ci.yml?branch=main&label=ci" alt="ci" /></a>
   <a href="https://github.com/twive-app/eventsub-gateway/blob/main/LICENSE"><img src="https://img.shields.io/github/license/twive-app/eventsub-gateway" alt="license" /></a>
   <a href="https://github.com/twive-app/eventsub-gateway/commits/main"><img src="https://img.shields.io/github/last-commit/twive-app/eventsub-gateway.svg?logo=github&logoColor=ffffff" alt="last commit" /></a>
   <a href="https://github.com/twive-app/eventsub-gateway/graphs/contributors"><img src="https://img.shields.io/github/contributors/twive-app/eventsub-gateway.svg?maxAge=3600&logo=github&logoColor=fff&color=00c7be" alt="contributors" /></a>
