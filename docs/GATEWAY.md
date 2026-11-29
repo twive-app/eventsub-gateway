@@ -125,7 +125,7 @@ Send IDENTIFY or RESUME within 30 seconds after connecting, otherwise the connec
 | `clientSecret`      | yes      | Client secret – only used to obtain an app access token, the gateway stores a hash, never the secret                                                                                                                                                                                                     |
 | `botUserId`         | no       | User id of your bot account – needed for chat events via the `channel:bot` scope. Omit it to keep the stored value, send `null` to remove it. An unknown user closes the connection with `4004`                                                                                                          |
 | `subscriptionTypes` | no       | Only subscribe to these types for authorized users (dispatch name or EventSub type, up to 250). Omit it to keep the stored value, send `null` for every type the scopes allow. An unknown name – or a type the gateway never creates for a user, e.g. `channel.raid` – closes the connection with `4010` |
-| `events`            | no       | Only receive these events (dispatch name or EventSub type, up to 250). Omit to receive everything. An unknown name closes the connection with `4010`                                                                                                                                                     |
+| `events`            | no       | Only receive these events (dispatch name or EventSub type, up to 250). Omit to receive everything. An unknown name closes the connection with `4010` – how it differs from `subscriptionTypes`: [below](#subscriptiontypes-or-events)                                                                    |
 
 The answer is READY, or INVALID_SESSION if the application could not be set up. Wrong credentials close the
 connection with `4004`; if Twitch can't be reached to check them, you get INVALID_SESSION "Twitch is unavailable, try
@@ -137,13 +137,57 @@ that was sent. You get the id with `GET https://api.twitch.tv/helix/users?login=
 `sender_id` from `POST /helix/chat/messages`. When it changes, the chat subscriptions of all users move to the new bot
 in the background.
 
-`subscriptionTypes` belongs to your application as well, and it works at the source: what isn't listed is never
-subscribed, so Twitch doesn't send it, and it doesn't count against your subscription limit. `events` only filters what
-this one session receives. When the list changes, the gateway deletes the subscriptions of your authorized users that
-no longer fit and creates the new ones in the background. The `user.authorization.grant`/`revoke` subscriptions and
-the subscriptions you created over [HTTP](#subscribing-to-other-channels-http) are never touched. Send the same list
-from every client of your application – or send it from one and omit it in the others: two clients with different
-lists would delete and create the subscriptions on every IDENTIFY.
+`subscriptionTypes` belongs to your application as well. When the list changes, the gateway deletes the subscriptions
+of your authorized users that no longer fit and creates the new ones in the background. The
+`user.authorization.grant`/`revoke` subscriptions and the subscriptions you created over
+[HTTP](#subscribing-to-other-channels-http) are never touched.
+
+#### `subscriptionTypes` or `events`?
+
+Both narrow down what you get, but in different places: `subscriptionTypes` decides what your application receives
+from Twitch at all, `events` decides which of it reaches one connection.
+
+|                    | `subscriptionTypes`                                                               | `events`                                                                                                                                                                           |
+|--------------------|-----------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Belongs to         | your application – every session uses the last list sent                          | this one session – kept across RESUME                                                                                                                                              |
+| Works              | at Twitch: a type that isn't listed is never subscribed                           | in the gateway: events that arrive aren't sent to this session                                                                                                                     |
+| Subscription limit | only the listed types count against it                                            | no effect – the subscriptions exist anyway                                                                                                                                         |
+| Applies to         | EventSub types of your authorized users                                           | every dispatch event: EventSub types, also of your [HTTP subscriptions](#subscribing-to-other-channels-http), and `SUBSCRIPTION_REVOKED`, `SUBSCRIPTION_FAILED`, `USER_SUBSCRIBED` |
+| Replay buffer      | –                                                                                 | holds only the events that pass the filter, so RESUME replays only those                                                                                                           |
+| Changing it        | the gateway deletes and creates the subscriptions of your users in the background | takes effect with the next IDENTIFY                                                                                                                                                |
+
+Which one you need:
+
+- **One client:** use `subscriptionTypes` and leave `events` out. What isn't subscribed doesn't arrive, and it costs
+  nothing.
+- **Several clients of one application that share the work** – e.g. a chat bot and a separate service for alerts:
+  `subscriptionTypes` is everything the application needs, and every client picks its part with `events`. Send the
+  same `subscriptionTypes` from every client, or send it from one and omit it in the others – two clients with
+  different lists would delete and create the subscriptions on every IDENTIFY. The `d` of the chat bot's IDENTIFY:
+
+  ```json
+  {
+      "clientId": "…",
+      "clientSecret": "…",
+      "subscriptionTypes": ["channel.chat.message", "channel.follow", "channel.subscribe"],
+      "events": ["CHANNEL_CHAT_MESSAGE"]
+  }
+  ```
+
+  and of the alert service's – the same `subscriptionTypes`, other `events`:
+
+  ```json
+  {
+      "clientId": "…",
+      "clientSecret": "…",
+      "subscriptionTypes": ["channel.chat.message", "channel.follow", "channel.subscribe"],
+      "events": ["CHANNEL_FOLLOW", "CHANNEL_SUBSCRIBE"]
+  }
+  ```
+
+- **Gateway events or HTTP subscriptions:** `SUBSCRIPTION_REVOKED`, `SUBSCRIPTION_FAILED`, `USER_SUBSCRIBED` and the
+  events of the subscriptions you created over [HTTP](#subscribing-to-other-channels-http) can only be filtered with
+  `events` – list them there, or they are left out once you send a filter.
 
 ### READY (DISPATCH)
 
