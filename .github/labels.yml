@@ -1,0 +1,74 @@
+# The labels of this repository – synced to GitHub by workflows/labels.yml on every change on main.
+# Labels that aren't listed here are kept. "aliases" renames an existing label (its issues keep it).
+# Relied on by: bug (bug report form), dependencies, ci and deployment (dependabot.yml).
+
+# Kind
+- name: bug
+  color: "d73a4a"
+  description: Something in the gateway doesn't work
+  aliases: [bugfix]
+- name: enhancement
+  color: "a2eeef"
+  description: A new feature or a change to how the gateway works
+  aliases: [features]
+- name: documentation
+  color: "0075ca"
+  description: README, docs/ or the guides in .github/
+  aliases: [docs]
+- name: breaking
+  color: "b60205"
+  description: Clients or operators have to change something – protocol, environment variables or deployment
+- name: dependencies
+  color: "0366d6"
+  description: Updates of dependencies, the Redis image or GitHub Actions
+- name: chore
+  color: "ededed"
+  description: Maintenance without changes for clients or operators
+
+# Area
+- name: gateway
+  color: "c5def5"
+  description: WebSocket protocol, sessions and connections (src/gateway)
+- name: twitch
+  color: "c5def5"
+  description: EventSub, conduits, the webhook and the Twitch API (src/twitch)
+- name: http
+  color: "c5def5"
+  description: HTTP endpoints – /twitch/subscriptions, /health, /metrics
+- name: config
+  color: "c5def5"
+  description: Environment variables and configuration
+- name: deployment
+  color: "c5def5"
+  description: Docker image, compose, Pelican egg and release binaries
+- name: ci
+  color: "c5def5"
+  description: Workflows, automation and releases
+
+# Status
+- name: needs info
+  color: "fbca04"
+  description: More information is needed – logs, the version or how to reproduce it
+- name: help wanted
+  color: "008672"
+  description: Contributions welcome
+- name: good first issue
+  color: "7057ff"
+  description: A small, clearly described task to get started
+- name: upstream
+  color: "f9d0c4"
+  description: The problem is on Twitch's side (EventSub, API or docs)
+
+# Closed without a change
+- name: duplicate
+  color: "cfd3d7"
+  description: This issue or pull request already exists
+- name: invalid
+  color: "e4e669"
+  description: This doesn't seem right
+- name: wontfix
+  color: "ffffff"
+  description: This will not be worked on
+- name: question
+  color: "d876e3"
+  description: Further information is requested
