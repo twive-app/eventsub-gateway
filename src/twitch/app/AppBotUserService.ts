@@ -1,4 +1,4 @@
-import type {RESTGetUsersResponse} from "twitch-dev-types";
+import type {RESTGetUsersResponseBody} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import {HttpError} from "@core/http/HttpClient.ts";
 import type {Logger} from "@core/logging/Logger.ts";
@@ -79,7 +79,7 @@ export class AppBotUserService {
     /** Whether the bot user exists – a Helix failure doesn't block IDENTIFY, only a clear "no" does. */
     private async botUserExists(clientId: string, botUserId: string, accessToken: string): Promise<boolean> {
         try {
-            const response: RESTGetUsersResponse = await this.twitchClient.getUsersById([botUserId], {
+            const response: RESTGetUsersResponseBody = await this.twitchClient.getUsersById([botUserId], {
                 accessToken,
                 clientId,
             });

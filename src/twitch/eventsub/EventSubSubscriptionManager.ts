@@ -2,7 +2,7 @@ import {
     EventSubSubscriptionStatus,
     type EventSubSubscription,
     type RESTPostEventSubSubscriptionRequestBody,
-    type RESTPostEventSubSubscriptionResponse,
+    type RESTPostEventSubSubscriptionResponseBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import {HttpError} from "@core/http/HttpClient.ts";
@@ -66,10 +66,13 @@ export class EventSubSubscriptionManager {
 
         for (const sub of subs) {
             try {
-                const response: RESTPostEventSubSubscriptionResponse = await this.twitchClient.createSubscription(sub, {
-                    accessToken,
-                    clientId,
-                });
+                const response: RESTPostEventSubSubscriptionResponseBody = await this.twitchClient.createSubscription(
+                    sub,
+                    {
+                        accessToken,
+                        clientId,
+                    },
+                );
                 this.eventSubLimitService.record(clientId, response);
                 created.push(sub.type);
                 outcome.subscribed.push(sub);

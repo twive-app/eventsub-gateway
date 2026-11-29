@@ -1,6 +1,7 @@
 import type {
+    APIUserAuthorization,
     EventSubSubscription,
-    RESTGetAuthorizationByUserResponse,
+    RESTGetAuthorizationByUserResponseBody,
     RESTPostEventSubSubscriptionRequestBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
@@ -305,7 +306,7 @@ export class EventSubUserSubscriptionManager {
 
     /** Scopes per user (up to 10 per request); users without an authorization are missing, null if Twitch failed. */
     private async getAuthorizations(app: App, accessToken: string, userIds: string[]): Promise<Map<string, string[]> | null> {
-        let response: RESTGetAuthorizationByUserResponse;
+        let response: RESTGetAuthorizationByUserResponseBody;
         try {
             response = await this.twitchClient.getAuthorizations(userIds, {
                 accessToken,
@@ -320,7 +321,7 @@ export class EventSubUserSubscriptionManager {
         }
 
         return new Map<string, string[]>(
-            response.data.map((authorization: RESTGetAuthorizationByUserResponse["data"][number]): [string, string[]] => [
+            response.data.map((authorization: APIUserAuthorization): [string, string[]] => [
                 authorization.user_id,
                 authorization.scopes,
             ]),

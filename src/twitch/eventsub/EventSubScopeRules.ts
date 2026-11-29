@@ -114,7 +114,7 @@ const scopeRules: ScopeRule[] = [
                 condition: broadcaster,
             },
             {
-                type: EventSubSubscriptionType.ChannelCustomPowerUpsRedemptionAdd,
+                type: EventSubSubscriptionType.ChannelCustomPowerUpRedemptionAdd,
                 version: "1",
                 condition: broadcaster,
             },
@@ -235,7 +235,7 @@ const scopeRules: ScopeRule[] = [
                 condition: broadcasterAndModerator,
             },
             {
-                type: EventSubSubscriptionType.ChannelGuestStartSettingsUpdate,
+                type: EventSubSubscriptionType.ChannelGuestStarSettingsUpdate,
                 version: "beta",
                 condition: broadcasterAndModerator,
             },
@@ -295,7 +295,7 @@ const scopeRules: ScopeRule[] = [
                 condition: broadcaster,
             },
             {
-                type: EventSubSubscriptionType.ChannelPredictionLook,
+                type: EventSubSubscriptionType.ChannelPredictionLock,
                 version: "1",
                 condition: broadcaster,
             },

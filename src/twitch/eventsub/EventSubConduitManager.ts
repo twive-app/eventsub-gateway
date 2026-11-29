@@ -2,10 +2,10 @@ import {
     APIConduitShardStatus,
     type APIConduit,
     type APIConduitShard,
-    type RESTGetConduitShardsResponse,
-    type RESTGetConduitsResponse,
-    type RESTPatchConduitShardsResponse,
-    type RESTPostConduitsResponse,
+    type RESTGetConduitShardsResponseBody,
+    type RESTGetConduitsResponseBody,
+    type RESTPatchConduitShardsResponseBody,
+    type RESTPostConduitsResponseBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
@@ -119,7 +119,7 @@ export class EventSubConduitManager {
     public async checkConduit(app: App, accessToken: string, conduitId: string): Promise<EventSubConduitCheck> {
         let shards: APIConduitShard[];
         try {
-            const response: RESTGetConduitShardsResponse = await this.twitchClient.getConduitShards(conduitId, {
+            const response: RESTGetConduitShardsResponseBody = await this.twitchClient.getConduitShards(conduitId, {
                 accessToken,
                 clientId: app.clientId,
             });
@@ -187,7 +187,7 @@ export class EventSubConduitManager {
     /** All conduits of the app; null if Twitch fails. */
     private async getConduits(app: App, accessToken: string): Promise<APIConduit[] | null> {
         try {
-            const response: RESTGetConduitsResponse = await this.twitchClient.getConduits({
+            const response: RESTGetConduitsResponseBody = await this.twitchClient.getConduits({
                 accessToken,
                 clientId: app.clientId,
             });
@@ -208,10 +208,13 @@ export class EventSubConduitManager {
 
             let shards: APIConduitShard[];
             try {
-                const response: RESTGetConduitShardsResponse = await this.twitchClient.getConduitShards(conduit.id, {
-                    accessToken,
-                    clientId: app.clientId,
-                });
+                const response: RESTGetConduitShardsResponseBody = await this.twitchClient.getConduitShards(
+                    conduit.id,
+                    {
+                        accessToken,
+                        clientId: app.clientId,
+                    },
+                );
                 shards = response.data;
             } catch (error) {
                 this.logger.warn("CONDUIT", "Could not check the shards", {
@@ -248,7 +251,7 @@ export class EventSubConduitManager {
     /** Creates a conduit with one shard; null on failure. */
     private async createConduit(app: App, accessToken: string): Promise<string | null> {
         try {
-            const response: RESTPostConduitsResponse = await this.twitchClient.createConduit({
+            const response: RESTPostConduitsResponseBody = await this.twitchClient.createConduit({
                 accessToken,
                 clientId: app.clientId,
             });
@@ -294,7 +297,7 @@ export class EventSubConduitManager {
         const callback: URL = this.callbackUrl(app.clientId);
 
         try {
-            const response: RESTPatchConduitShardsResponse = await this.twitchClient.updateConduitShard(
+            const response: RESTPatchConduitShardsResponseBody = await this.twitchClient.updateConduitShard(
                 conduitId,
                 callback.toString(),
                 secretKey,

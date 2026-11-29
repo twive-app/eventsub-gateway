@@ -4,17 +4,17 @@ import {
     OAuth2Endpoint,
     OAuth2GrantType,
     type EventSubSubscription,
-    type RESTGetAuthorizationByUserResponse,
-    type RESTGetConduitShardsResponse,
-    type RESTGetConduitsResponse,
-    type RESTGetEventSubSubscriptionsRequestParams,
-    type RESTGetEventSubSubscriptionsResponse,
-    type RESTGetUsersResponse,
-    type RESTPatchConduitShardsResponse,
-    type RESTPostClientCredentialsGrantFlowTokenResponse,
-    type RESTPostConduitsResponse,
+    type RESTGetAuthorizationByUserResponseBody,
+    type RESTGetConduitShardsResponseBody,
+    type RESTGetConduitsResponseBody,
+    type RESTGetEventSubSubscriptionsQueryParams,
+    type RESTGetEventSubSubscriptionsResponseBody,
+    type RESTGetUsersResponseBody,
+    type RESTPatchConduitShardsResponseBody,
+    type RESTPostClientCredentialsGrantFlowTokenResponseBody,
+    type RESTPostConduitsResponseBody,
     type RESTPostEventSubSubscriptionRequestBody,
-    type RESTPostEventSubSubscriptionResponse,
+    type RESTPostEventSubSubscriptionResponseBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import {HttpError, type HttpClient} from "@core/http/HttpClient.ts";
@@ -31,10 +31,10 @@ interface AppAuth {
     clientId: string;
 }
 
-export type TwitchSubscriptionFilter = Pick<RESTGetEventSubSubscriptionsRequestParams, "user_id" | "type" | "status">;
+export type TwitchSubscriptionFilter = Pick<RESTGetEventSubSubscriptionsQueryParams, "user_id" | "type" | "status">;
 
 /** Subscription count and cost of an application – Twitch sends them with every list and create response. */
-export type TwitchSubscriptionUsage = Pick<RESTGetEventSubSubscriptionsResponse, "total" | "total_cost" | "max_total_cost">;
+export type TwitchSubscriptionUsage = Pick<RESTGetEventSubSubscriptionsResponseBody, "total" | "total_cost" | "max_total_cost">;
 
 /** Subscriptions of a list request with the app's usage. */
 export interface TwitchSubscriptionList {
@@ -55,8 +55,8 @@ export class TwitchClient {
     private metricsRegistry!: MetricsRegistry;
 
     /** App access token via the client credentials flow – fails if id or secret are wrong. */
-    public async requestAppToken(clientId: string, clientSecret: string): Promise<RESTPostClientCredentialsGrantFlowTokenResponse> {
-        return await this.post<RESTPostClientCredentialsGrantFlowTokenResponse>(OAuth2Endpoint.Token, {
+    public async requestAppToken(clientId: string, clientSecret: string): Promise<RESTPostClientCredentialsGrantFlowTokenResponseBody> {
+        return await this.post<RESTPostClientCredentialsGrantFlowTokenResponseBody>(OAuth2Endpoint.Token, {
             client_id: clientId,
             client_secret: clientSecret,
             grant_type: OAuth2GrantType.ClientCredentials,
@@ -64,27 +64,27 @@ export class TwitchClient {
     }
 
     /** Users by id (used to check the bot user). */
-    public async getUsersById(ids: string[], auth: AppAuth): Promise<RESTGetUsersResponse> {
-        return await this.get<RESTGetUsersResponse>(APIEndpoint.GetUsers, {
+    public async getUsersById(ids: string[], auth: AppAuth): Promise<RESTGetUsersResponseBody> {
+        return await this.get<RESTGetUsersResponseBody>(APIEndpoint.GetUsers, {
             id: ids,
         }, this.headers(auth));
     }
 
     /** All conduits of the application. */
-    public async getConduits(auth: AppAuth): Promise<RESTGetConduitsResponse> {
-        return await this.get<RESTGetConduitsResponse>(APIEndpoint.GetConduits, undefined, this.headers(auth));
+    public async getConduits(auth: AppAuth): Promise<RESTGetConduitsResponseBody> {
+        return await this.get<RESTGetConduitsResponseBody>(APIEndpoint.GetConduits, undefined, this.headers(auth));
     }
 
     /** Shards of a conduit with their callback and status. */
-    public async getConduitShards(conduitId: string, auth: AppAuth): Promise<RESTGetConduitShardsResponse> {
-        return await this.get<RESTGetConduitShardsResponse>(APIEndpoint.GetConduitShards, {
+    public async getConduitShards(conduitId: string, auth: AppAuth): Promise<RESTGetConduitShardsResponseBody> {
+        return await this.get<RESTGetConduitShardsResponseBody>(APIEndpoint.GetConduitShards, {
             conduit_id: conduitId,
         }, this.headers(auth));
     }
 
     /** Creates a conduit with one shard. */
-    public async createConduit(auth: AppAuth): Promise<RESTPostConduitsResponse> {
-        return await this.post<RESTPostConduitsResponse>(APIEndpoint.CreateConduits, {
+    public async createConduit(auth: AppAuth): Promise<RESTPostConduitsResponseBody> {
+        return await this.post<RESTPostConduitsResponseBody>(APIEndpoint.CreateConduits, {
             shard_count: 1,
         }, this.headers(auth));
     }
@@ -97,8 +97,8 @@ export class TwitchClient {
     }
 
     /** Points shard 0 to the webhook callback – Twitch then verifies the callback with a challenge. */
-    public async updateConduitShard(conduitId: string, callback: string, secret: string, auth: AppAuth): Promise<RESTPatchConduitShardsResponse> {
-        return await this.patch<RESTPatchConduitShardsResponse>(APIEndpoint.UpdateConduitShards, {
+    public async updateConduitShard(conduitId: string, callback: string, secret: string, auth: AppAuth): Promise<RESTPatchConduitShardsResponseBody> {
+        return await this.patch<RESTPatchConduitShardsResponseBody>(APIEndpoint.UpdateConduitShards, {
             conduit_id: conduitId,
             shards: [
                 {
@@ -114,8 +114,8 @@ export class TwitchClient {
     }
 
     /** Creates an EventSub subscription – 409 if it exists already. */
-    public async createSubscription(subscription: RESTPostEventSubSubscriptionRequestBody, auth: AppAuth): Promise<RESTPostEventSubSubscriptionResponse> {
-        return await this.post<RESTPostEventSubSubscriptionResponse>(APIEndpoint.CreateEventSubSubscription, subscription, this.headers(auth));
+    public async createSubscription(subscription: RESTPostEventSubSubscriptionRequestBody, auth: AppAuth): Promise<RESTPostEventSubSubscriptionResponseBody> {
+        return await this.post<RESTPostEventSubSubscriptionResponseBody>(APIEndpoint.CreateEventSubSubscription, subscription, this.headers(auth));
     }
 
     /** All subscriptions matching the filter, following the pagination. */
@@ -130,7 +130,7 @@ export class TwitchClient {
         let cursor: string | undefined = undefined;
 
         do {
-            const response: RESTGetEventSubSubscriptionsResponse = await this.get<RESTGetEventSubSubscriptionsResponse>(
+            const response: RESTGetEventSubSubscriptionsResponseBody = await this.get(
                 APIEndpoint.GetEventSubSubscriptions,
                 {
                     ...filter,
@@ -157,7 +157,7 @@ export class TwitchClient {
 
     /** Subscription count and cost of the app – only the first page, the totals are the same on every page. */
     public async getSubscriptionUsage(auth: AppAuth): Promise<TwitchSubscriptionUsage> {
-        const response: RESTGetEventSubSubscriptionsResponse = await this.get<RESTGetEventSubSubscriptionsResponse>(
+        const response: RESTGetEventSubSubscriptionsResponseBody = await this.get(
             APIEndpoint.GetEventSubSubscriptions,
             undefined,
             this.headers(auth),
@@ -178,8 +178,8 @@ export class TwitchClient {
     }
 
     /** Scopes the users have granted the application – at most 10 user ids per request (Twitch's limit). */
-    public async getAuthorizations(userIds: string[], auth: AppAuth): Promise<RESTGetAuthorizationByUserResponse> {
-        return await this.get<RESTGetAuthorizationByUserResponse>(APIEndpoint.GetAuthorizationByUser, {
+    public async getAuthorizations(userIds: string[], auth: AppAuth): Promise<RESTGetAuthorizationByUserResponseBody> {
+        return await this.get<RESTGetAuthorizationByUserResponseBody>(APIEndpoint.GetAuthorizationByUser, {
             user_id: userIds,
         }, this.headers(auth));
     }

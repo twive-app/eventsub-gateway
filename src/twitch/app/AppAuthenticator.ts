@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type {RESTPostClientCredentialsGrantFlowTokenResponse} from "twitch-dev-types";
+import type {RESTPostClientCredentialsGrantFlowTokenResponseBody} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager} from "@core/config/ConfigManager.ts";
 import {HttpError} from "@core/http/HttpClient.ts";
@@ -63,7 +63,7 @@ export class AppAuthenticator {
             };
         }
 
-        let tokenResponse: RESTPostClientCredentialsGrantFlowTokenResponse;
+        let tokenResponse: RESTPostClientCredentialsGrantFlowTokenResponseBody;
         try {
             this.logger.debug("AUTH", "Requesting an app access token", {
                 app: clientId,

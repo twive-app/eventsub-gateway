@@ -1,4 +1,8 @@
-import type {EventSubSubscription, RESTPostEventSubSubscriptionRequestBody, RESTPostEventSubSubscriptionResponse} from "twitch-dev-types";
+import type {
+    EventSubSubscription,
+    RESTPostEventSubSubscriptionRequestBody,
+    RESTPostEventSubSubscriptionResponseBody,
+} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import {HttpError} from "@core/http/HttpClient.ts";
 import type {Logger} from "@core/logging/Logger.ts";
@@ -156,10 +160,13 @@ export class EventSubPublicSubscriptionManager {
         };
 
         try {
-            const response: RESTPostEventSubSubscriptionResponse = await this.twitchClient.createSubscription(body, {
-                accessToken,
-                clientId: app.clientId,
-            });
+            const response: RESTPostEventSubSubscriptionResponseBody = await this.twitchClient.createSubscription(
+                body,
+                {
+                    accessToken,
+                    clientId: app.clientId,
+                },
+            );
             this.eventSubLimitService.record(app.clientId, response);
             await this.appStore.addPublicSubscription(app.clientId, key, record);
 
