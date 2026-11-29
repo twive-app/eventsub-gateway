@@ -16,7 +16,8 @@
     "test": "bun test",
     "lint:check": "eslint ./src ./test",
     "lint:fix": "eslint --fix ./src ./test",
-    "lint:commits": "commitlint --from origin/dev --to HEAD"
+    "lint:commits": "commitlint --from origin/dev --to HEAD",
+    "prepare": "husky"
   },
   "dependencies": {
     "chalk": "^6.0.1",
@@ -30,6 +31,8 @@
     "@commitlint/config-angular": "^21.2.4",
     "@types/bun": "^1.4.4",
     "eslint": "^10.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.2",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.73.0"
   },
@@ -38,6 +41,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/twive-app/eventsub-gateway.git"
+  },
+  "lint-staged": {
+    "{src,test}/**/*.ts": "eslint --fix"
   },
   "commitlint": {
     "extends": [

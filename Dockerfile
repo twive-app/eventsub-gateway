@@ -14,7 +14,8 @@ FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-alpine AS build
 WORKDIR /build
 
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
+# --ignore-scripts: no lifecycle scripts in the build – "prepare" would try to set up the git hooks (husky).
+RUN bun install --frozen-lockfile --ignore-scripts
 
 COPY tsconfig.json ./
 COPY src ./src
