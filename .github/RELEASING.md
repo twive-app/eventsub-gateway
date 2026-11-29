@@ -171,8 +171,13 @@ version (`v1.2.4`) with the fix.
 - **Tag ruleset:** *Settings → Rules → Rulesets → New tag ruleset* for `v*` that restricts creations, updates and
   deletions, with maintainers as the only bypass – only they can start a release.
 - **Branch rules:** require the checks *Typecheck & ESLint*, *Commit messages*, *Dependency review* and *Build* (all
-  from `ci.yml`) for `dev` and `main`. The *Release* workflow pushes `release/*` branches with the `GITHUB_TOKEN` – no ruleset may block
-  creating them.
+  from `ci.yml`) for `dev` and `main`. The *Release* workflow pushes `release/*` branches with the `GITHUB_TOKEN` – no
+  ruleset may block creating them.
+- **Auto-merge:** *Settings → General → Pull Requests → Allow auto-merge*. `dependabot-auto-merge.yml` turns it on for
+  minor and patch updates of Dependabot, which then merge into `dev` once the required checks are green – so the
+  branch rules of `dev` above must be in place first, or they would merge at once.
+- **Labels:** run *Labels* (`labels.yml`) once by hand – it creates the labels of `.github/labels.yml` that
+  `dependabot.yml` and the issue forms use. Afterwards it runs on every change of that file on `main`.
 - **Security:** *Settings → Security* (Advanced Security / Code security): enable the dependency graph (the dependency
   review needs it), Dependabot alerts and private vulnerability reporting (`SECURITY.md` links to it).
 
