@@ -11,6 +11,7 @@ import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
 import type {TwitchClient} from "@twitch/TwitchClient.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
 import type {App, AppStore, PublicSubscription} from "@twitch/app/AppStore.ts";
+import type {EventSubReconcileService} from "@twitch/eventsub/EventSubReconcileService.ts";
 import type {EventSubScopeService} from "@twitch/eventsub/EventSubScopeService.ts";
 import {EventSubSubscriptionHelper} from "@twitch/eventsub/EventSubSubscriptionHelper.ts";
 import type {EventSubSubscriptionManager, SubscribeOutcome} from "@twitch/eventsub/EventSubSubscriptionManager.ts";
@@ -52,7 +53,7 @@ export interface RestoredUsers {
 
 /**
  * The subscriptions of the users who authorized the app: grant, revoke, resync and restore – one user's work strictly
- * in order – and the reconcile after the bot or the subscription types changed.
+ * in order. The reconcile after the bot or the subscription types changed is in EventSubReconcileService.
  */
 @Bean()
 export class EventSubUserSubscriptionManager {
@@ -72,14 +73,14 @@ export class EventSubUserSubscriptionManager {
     private eventSubSubscriptionManager!: EventSubSubscriptionManager;
 
     @Autowired()
+    private eventSubReconcileService!: EventSubReconcileService;
+
+    @Autowired()
     private sessionDispatcher!: SessionDispatcher;
 
     @Autowired()
     private logger!: Logger;
 
-    // One reconcile per app at a time; a change during a run queues exactly one more run.
-    private readonly reconcileRuns: Map<string, Promise<void>> = new Map<string, Promise<void>>();
-    private readonly reconcileQueue: Map<string, string> = new Map<string, string>();
     // clientId:userId → tail of that user's grant, revoke and restore work, so none of them overtakes another.
     private readonly userTasks: Map<string, Promise<void>> = new Map<string, Promise<void>>();
     // clientId:userId → when its revoke was processed, oldest first – a restore that read the scopes before skips it.
@@ -218,24 +219,6 @@ export class EventSubUserSubscriptionManager {
     }
 
     /**
-     * After the bot or the subscription types changed: deletes what no longer fits, then creates what is missing – runs
-     * once per app at a time, changes meanwhile are queued; never rejects.
-     */
-    public reconcileSubscriptions(clientId: string, accessToken: string): Promise<void> {
-        const running: Promise<void> | undefined = this.reconcileRuns.get(clientId);
-        if (running) {
-            this.reconcileQueue.set(clientId, accessToken);
-            return running;
-        }
-
-        const run: Promise<void> = this.runReconcile(clientId, accessToken).finally((): void => {
-            this.reconcileRuns.delete(clientId);
-        });
-        this.reconcileRuns.set(clientId, run);
-        return run;
-    }
-
-    /**
      * Runs the work of one user (grant, revoke, restore) strictly in arrival order; different users run in parallel.
      */
     private runForUser(clientId: string, userId: string, kind: string, task: () => Promise<void>): Promise<void> {
@@ -306,7 +289,7 @@ export class EventSubUserSubscriptionManager {
             && (current.botUserId !== app.botUserId
                 || JSON.stringify(current.subscriptionTypes) !== JSON.stringify(app.subscriptionTypes)
             )
-        ) void this.reconcileSubscriptions(clientId, accessToken);
+        ) void this.eventSubReconcileService.reconcileSubscriptions(clientId, accessToken);
     }
 
     /**
@@ -401,7 +384,12 @@ export class EventSubUserSubscriptionManager {
     }
 
     /** USER_SUBSCRIBED: the events of the user's own channel – not those of other channels it is the bot in. */
-    private dispatchUserSubscribed(clientId: string, userId: string, reason: UserSubscribed["reason"], outcome: UserSubscribeOutcome): void {
+    private dispatchUserSubscribed(
+        clientId: string,
+        userId: string,
+        reason: UserSubscribed["reason"],
+        outcome: UserSubscribeOutcome,
+    ): void {
         const eventsOf: (subs: {type: string; condition: object}[]) => string[] = (
             subs: {type: string; condition: object}[],
         ): string[] => [
@@ -420,69 +408,6 @@ export class EventSubUserSubscriptionManager {
             failed: eventsOf(outcome.failed),
         };
         this.sessionDispatcher.dispatch(clientId, GatewayDispatchEvent.UserSubscribed, data);
-    }
-
-    /** Repeats the reconcile until no change is queued anymore. */
-    private async runReconcile(clientId: string, accessToken: string): Promise<void> {
-        let next: string | undefined = accessToken;
-        while (next !== undefined) {
-            this.reconcileQueue.delete(clientId);
-            try {
-                await this.reconcileOnce(clientId, next);
-            } catch (error) {
-                this.logger.error("EVENTSUB", "Could not reconcile the subscriptions", {
-                    app: clientId,
-                }, error);
-            }
-            next = this.reconcileQueue.get(clientId);
-        }
-    }
-
-    /**
-     * Deletes the user subscriptions that no longer fit – bot chat subscriptions of another bot, types the app no
-     * longer wants (requested public ones stay) – then creates the missing ones.
-     */
-    private async reconcileOnce(clientId: string, accessToken: string): Promise<void> {
-        // Read fresh: the bot or the types may have changed again since the run was queued.
-        const app: App | null = await this.appStore.find(clientId);
-        if (!app?.conduitId) return;
-
-        this.logger.info("EVENTSUB", "Reconciling the subscriptions", {
-            app: clientId,
-            botUser: app.botUserId ?? "none",
-            types: app.subscriptionTypes?.length ?? "all",
-        });
-
-        const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
-            accessToken,
-            clientId,
-        );
-        if (!subs) return;
-        const publicKeys: Set<string> = new Set<string>((await this.appStore.getPublicSubscriptions(clientId))
-            .map((sub: PublicSubscription): string => EventSubSubscriptionHelper.subscriptionKey(sub)));
-
-        let removed: number = 0;
-        for (const sub of subs) {
-            if (!EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId)
-                || publicKeys.has(EventSubSubscriptionHelper.subscriptionKey(sub))
-            ) continue;
-
-            const botUserId: string | null = this.eventSubScopeService.getBotUserId(sub);
-            const otherBot: boolean = botUserId !== null && botUserId !== app.botUserId;
-            // The authorization subscriptions have no user – they always stay.
-            const unwanted: boolean = EventSubSubscriptionHelper.getConditionUserId(sub) !== null
-                && !EventSubSubscriptionHelper.isWantedType(app.subscriptionTypes, sub.type);
-            if ((otherBot || unwanted)
-                && await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, clientId)
-            ) removed++;
-        }
-
-        if (removed > 0) this.logger.success("EVENTSUB", "Subscriptions that no longer fit removed", {
-            app: clientId,
-            count: removed,
-        });
-
-        await this.restoreUserSubscriptions(app, accessToken);
     }
 
     /** Stores authorized users; a Redis failure is only logged (the conduit still knows them). */

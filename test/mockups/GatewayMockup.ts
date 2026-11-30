@@ -17,6 +17,7 @@ import {EventSubConduitManager} from "@twitch/eventsub/EventSubConduitManager.ts
 import {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
 import {EventSubMessageHandler} from "@twitch/eventsub/EventSubMessageHandler.ts";
 import {EventSubPublicSubscriptionManager} from "@twitch/eventsub/EventSubPublicSubscriptionManager.ts";
+import {EventSubReconcileService} from "@twitch/eventsub/EventSubReconcileService.ts";
 import {EventSubScopeService} from "@twitch/eventsub/EventSubScopeService.ts";
 import {EventSubSubscriptionController} from "@twitch/eventsub/EventSubSubscriptionController.ts";
 import {EventSubSubscriptionManager} from "@twitch/eventsub/EventSubSubscriptionManager.ts";
@@ -91,6 +92,7 @@ export class GatewayMockup {
             eventSubConduitManager: new EventSubConduitManager(),
             eventSubSubscriptionManager: this.subscriptionManager,
             eventSubUserSubscriptionManager: this.userSubscriptionManager,
+            eventSubReconcileService: new EventSubReconcileService(),
             eventSubPublicSubscriptionManager: this.publicSubscriptionManager,
             eventSubMessageHandler: new EventSubMessageHandler(),
             sessionDispatcher: {

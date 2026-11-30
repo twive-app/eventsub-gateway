@@ -109,8 +109,9 @@ src/
 │       ├── EventSubMessageHandler.ts        notifications → sessions; grants, revokes, revocations → managers
 │       ├── EventSubConduitManager.ts        one conduit per app: create, reuse, shard → webhook, orphans
 │       ├── EventSubSubscriptionManager.ts   create, delete and list subscriptions, SUBSCRIPTION_FAILED
-│       ├── EventSubUserSubscriptionManager.ts   authorized users: grant, revoke, resync, restore, reconcile,
-│       │                                    USER_SUBSCRIBED
+│       ├── EventSubUserSubscriptionManager.ts   authorized users: grant, revoke, resync, restore (one user at a
+│       │                                    time), USER_SUBSCRIBED
+│       ├── EventSubReconcileService.ts      after a bot or subscriptionTypes change: remove what no longer fits
 │       ├── EventSubPublicSubscriptionManager.ts the logic of /twitch/subscriptions: list, public subscriptions
 │       ├── EventSubSubscriptionController.ts    GET/POST/DELETE /twitch/subscriptions (client id + secret)
 │       ├── EventSubScopeService.ts          scopes → subscriptions, public rule checks, bot user of a subscription
@@ -123,6 +124,7 @@ src/
 │   ├── GatewayServer.ts                     Bun.serve WebSocket: upgrade, limits, parsing, rate limit, shutdown
 │   ├── GatewayHandler.ts                    HEARTBEAT, IDENTIFY, RESUME
 │   ├── connection/ConnectionRegistry.ts     sockets of this process: send, close, backlog, rate limit, timeouts
+│   ├── connection/ConnectionAuthService.ts  what IDENTIFY and RESUME share: claim, auth failures, errors, metric
 │   ├── connection/ConnectionLimitManager.ts connections in total and per address
 │   ├── connection/ConnectionStore.ts        gateway:pending, gateway:apps:<id>:connections, heartbeat script
 │   ├── session/SessionStore.ts              sessions, sequence, replay buffer, index; detach on startup

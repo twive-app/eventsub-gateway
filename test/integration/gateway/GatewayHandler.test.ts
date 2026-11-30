@@ -2,6 +2,7 @@ import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from
 import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
 import {GatewayHandler} from "@gateway/GatewayHandler.ts";
+import {ConnectionAuthService} from "@gateway/connection/ConnectionAuthService.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import {ConnectionRegistry, type LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
@@ -100,6 +101,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
         provideBean("connectionRegistry", registry);
         dispatcher = new SessionDispatcher();
         provideBean("sessionDispatcher", dispatcher);
+        provideBean("connectionAuthService", new ConnectionAuthService());
         handler = new GatewayHandler();
     });
 

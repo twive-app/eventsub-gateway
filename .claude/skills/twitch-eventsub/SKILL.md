@@ -28,7 +28,7 @@ GatewayHandler.identify
        │                                           (?client_id=…); orphaned conduits of OUR callback are deleted
        ├─ authorization subscriptions              user.authorization.grant/revoke (appSubscriptions)
        ├─ new conduit → restoreUserSubscriptions() + restorePublicSubscriptions()
-       └─ bot or subscriptionTypes changed → EventSubUserSubscriptionManager.reconcileSubscriptions()
+       └─ bot or subscriptionTypes changed → EventSubReconcileService.reconcileSubscriptions()
              in the background, one run per app (+ one queued): deletes subscriptions of an old bot and of types no
              longer wanted, then creates what's missing
 ```

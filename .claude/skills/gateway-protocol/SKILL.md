@@ -14,6 +14,8 @@ together.
 ```
 GatewayServer        Bun.serve WebSocket: upgrade, connection limits, ?v=, JSON parsing, rate limit, close, shutdown
  └─ GatewayHandler   the @OpCode methods: HEARTBEAT, IDENTIFY, RESUME (routing + validation of d: GatewayBeanDecorators)
+     ├─ ConnectionAuthService the steps IDENTIFY and RESUME share: claim the pending entry, auth failure limit,
+     │                        rejected credentials, errors → INVALID_SESSION, metric, session onto the connection
      ├─ ConnectionRegistry   the sockets of this process: send, backlog, rate limit, heartbeat and identify timeouts
      ├─ ConnectionStore      gateway:pending:<id> before IDENTIFY, gateway:apps:<id>:connections:<id> after
      └─ SessionStore         sessions, sequence numbers, replay buffers (Lua in SessionStoreScripts)

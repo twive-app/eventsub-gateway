@@ -6,6 +6,7 @@ import type {ClientCredentials} from "@twitch/app/AppAuthenticator.ts";
 import type {BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
 import type {EventSubConduitManager, EventSubConduitResult} from "@twitch/eventsub/EventSubConduitManager.ts";
 import type {EventSubPublicSubscriptionManager} from "@twitch/eventsub/EventSubPublicSubscriptionManager.ts";
+import type {EventSubReconcileService} from "@twitch/eventsub/EventSubReconcileService.ts";
 import type {EventSubSubscriptionManager} from "@twitch/eventsub/EventSubSubscriptionManager.ts";
 import type {EventSubUserSubscriptionManager, RestoredUsers} from "@twitch/eventsub/EventSubUserSubscriptionManager.ts";
 import type {EventSubScopeService} from "@twitch/eventsub/EventSubScopeService.ts";
@@ -40,6 +41,9 @@ export class AppSetupService {
 
     @Autowired()
     private eventSubPublicSubscriptionManager!: EventSubPublicSubscriptionManager;
+
+    @Autowired()
+    private eventSubReconcileService!: EventSubReconcileService;
 
     @Autowired()
     private eventSubScopeService!: EventSubScopeService;
@@ -92,7 +96,7 @@ export class AppSetupService {
         const restoredNew: boolean = result !== null && result.restoredOnNewConduit;
         const botToMove: boolean = botUser.changed && !(restoredNew && result?.app.botUserId === botUser.botUserId);
         if (botToMove || (subscriptionTypesChanged && !restoredNew)) {
-            void this.eventSubUserSubscriptionManager.reconcileSubscriptions(clientId, credentials.accessToken);
+            void this.eventSubReconcileService.reconcileSubscriptions(clientId, credentials.accessToken);
         }
         return result?.app ?? null;
     }

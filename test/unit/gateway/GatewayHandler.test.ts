@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, test} from "bun:test";
 import {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {GatewayHandler} from "@gateway/GatewayHandler.ts";
+import {ConnectionAuthService} from "@gateway/connection/ConnectionAuthService.ts";
 import {GatewayCloseCode, GatewayOpCode, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
@@ -150,6 +151,7 @@ function wire(env: Record<string, string> = {}): void {
     });
     provideBean("appStore", {getAuthorizedUsers: async (): Promise<string[]> => ["111", "222"]});
     provideBean("eventSubScopeService", {isCreatedForAuthorizedUsers: (type: string): boolean => type !== "channel.raid"});
+    provideBean("connectionAuthService", new ConnectionAuthService());
     handler = new GatewayHandler();
 }
 
