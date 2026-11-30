@@ -65,10 +65,11 @@ test/
 **Flows** (`test/flows/`): `TwitchMockup` is Twitch in memory – token, conduits, shards, subscriptions, authorizations,
 with Twitch's rules (409 duplicate, 403 without authorization, cost and 429, deleting a conduit deletes its
 subscriptions). It replaces `fetch` and sends signed webhooks to the gateway: the shard challenge, `twitch.authorize()`
-(grant), `twitch.revoke()`, `twitch.emit()` (notification). `twitch.failNext(route, status)` injects errors,
-`twitch.requests` counts calls, `twitch.interruptAfter(route, action)` lets something happen between two steps of the
-gateway – how races are reproduced (e.g. a revoke while a restore runs). `GatewayMockup` wires fresh beans against it –
-everything that talks to Twitch is real; the stores run on `RedisClientMockup`, dispatches and sessions are recorded.
+(grant), `twitch.revoke()`, `twitch.emit()` (notification). `twitch.failNext(route, status)` injects errors (`"network"`
+instead of a status, optionally `times`), `twitch.requests` counts calls, `twitch.interruptAfter(route, action)` lets
+something happen between two steps of the gateway – how races are reproduced (e.g. a revoke while a restore runs).
+`GatewayMockup` wires fresh beans against it – everything that talks to Twitch is real; the stores run on
+`RedisClientMockup`, dispatches and sessions are recorded.
 
 ```ts
 const gateway: GatewayMockup = new GatewayMockup();
@@ -80,9 +81,10 @@ await gateway.waitFor((): boolean => gateway.twitch.subscriptionSummary(clientId
 
 **Integration tests** (`test/integration/`): everything whose correctness lives in Redis – the Lua scripts (dispatch,
 detach, heartbeat, `AppStore.removeInactive`), TTLs, optimistic locking and what happens when two calls race. They run
-against the Redis in `TEST_REDIS_URL` (e.g. `redis://localhost:6379/15`) and are skipped without it – except in CI,
-where a missing URL fails the run. `TestRedis` gives every test file its own random `REDIS_KEY_PREFIX` and deletes only
-those keys, never a whole database, and has a second connection to look at TTLs and raw values.
+against the Redis in `TEST_REDIS_URL` (e.g. `redis://localhost:6380/0`, see the Contributing Guide) and are skipped
+without it – except in CI, where a missing URL fails the run. `TestRedis` gives every test file its own random
+`REDIS_KEY_PREFIX` and deletes only those keys, never a whole database, and has a second connection to look at TTLs and
+raw values.
 
 ```ts
 describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => {
