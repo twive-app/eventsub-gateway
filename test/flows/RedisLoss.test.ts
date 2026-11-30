@@ -50,7 +50,9 @@ describe("Redis lost everything", (): void => {
     test("a setup that fails keeps the old conduit – the next IDENTIFY still takes its users over", async (): Promise<void> => {
         gateway.twitch.failNext("POST /eventsub/subscriptions", 503);
         expect(await gateway.identify(clientId, secret, bot)).toBeNull();
-        expect(gateway.twitch.conduitsOf(clientId).map((conduit: {id: string}): string => conduit.id)).toContain(oldConduitId);
+        const conduitIds: string[] = gateway.twitch.conduitsOf(clientId)
+            .map((conduit: {id: string}): string => conduit.id);
+        expect(conduitIds).toContain(oldConduitId);
 
         await gateway.identify(clientId, secret, bot);
         expect(gateway.twitch.conduitsOf(clientId)).toHaveLength(1);

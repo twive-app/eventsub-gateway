@@ -11,7 +11,8 @@ function buffer(...sequences: number[]): GatewayPayload[] {
 
 describe("SessionStore.getReplay", (): void => {
     test("replays everything after the client's seq", (): void => {
-        expect(SessionStore.getReplay(buffer(3, 4, 5), 3, 5)?.map((payload: GatewayPayload): number | null => payload.s)).toEqual([4, 5]);
+        const replay: GatewayPayload[] | null = SessionStore.getReplay(buffer(3, 4, 5), 3, 5);
+        expect(replay?.map((payload: GatewayPayload): number | null => payload.s)).toEqual([4, 5]);
     });
 
     test("nothing to replay when the client is up to date", (): void => {

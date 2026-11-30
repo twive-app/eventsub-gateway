@@ -44,7 +44,9 @@ export type PublicSubscribeResult = | {
 /** Result of DELETE /twitch/subscriptions – `kept`: the gateway still needs it for an authorized user. */
 export type PublicUnsubscribeResult = "deleted" | "kept" | "not_found" | "failed";
 
-/** A subscription on the app's conduit and whether the app requested it with POST (not because a user authorized it). */
+/**
+ * A subscription on the app's conduit and whether the app requested it with POST (not because a user authorized it).
+ */
 export interface ListedSubscription {
     subscription: EventSubSubscription;
     requested: boolean;
@@ -64,7 +66,8 @@ export type SubscriptionListResult = | {
 
 /**
  * What /twitch/subscriptions does: lists the subscriptions on an app's conduit, and the public ones an app requests
- * (types without authorization, any channel) – creates and deletes them, remembers them and restores them on every new conduit.
+ * (types without authorization, any channel) – creates and deletes them, remembers them and restores them on every new
+ * conduit.
  */
 @Bean()
 export class EventSubPublicSubscriptionManager {
@@ -145,14 +148,21 @@ export class EventSubPublicSubscriptionManager {
     }
 
     /** Creates a public subscription on the app's conduit and remembers it, so every new conduit gets it again. */
-    public async createPublicSubscription(app: App, accessToken: string, request: PublicSubscriptionRequest): Promise<PublicSubscribeResult> {
+    public async createPublicSubscription(
+        app: App,
+        accessToken: string,
+        request: PublicSubscriptionRequest,
+    ): Promise<PublicSubscribeResult> {
         if (!app.conduitId) return {
             status: "failed",
             httpStatus: null,
             message: "The application has no conduit",
         };
 
-        const body: RESTPostEventSubSubscriptionRequestBody = EventSubSubscriptionHelper.conduitRequest(request, app.conduitId);
+        const body: RESTPostEventSubSubscriptionRequestBody = EventSubSubscriptionHelper.conduitRequest(
+            request,
+            app.conduitId,
+        );
         const key: string = EventSubSubscriptionHelper.subscriptionKey(body);
         const record: PublicSubscription = {
             ...request,
@@ -203,7 +213,11 @@ export class EventSubPublicSubscriptionManager {
     }
 
     /** Deletes a public subscription the app requested – unless the gateway needs it for an authorized user. */
-    public async deletePublicSubscription(app: App, accessToken: string, request: PublicSubscriptionRequest): Promise<PublicUnsubscribeResult> {
+    public async deletePublicSubscription(
+        app: App,
+        accessToken: string,
+        request: PublicSubscriptionRequest,
+    ): Promise<PublicUnsubscribeResult> {
         const key: string = EventSubSubscriptionHelper.subscriptionKey(request);
         const requested: boolean = (await this.appStore.getPublicSubscriptions(app.clientId))
             .some((sub: PublicSubscription): boolean => EventSubSubscriptionHelper.subscriptionKey(sub) === key);
@@ -218,13 +232,20 @@ export class EventSubPublicSubscriptionManager {
             return "kept";
         }
 
-        const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(accessToken, app.clientId, {
+        const filter: TwitchSubscriptionFilter = {
             user_id: userId,
-        });
+        };
+        const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
+            accessToken,
+            app.clientId,
+            filter,
+        );
         if (!subs) return "failed";
 
         for (const sub of subs) {
-            if (!EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId) || EventSubSubscriptionHelper.subscriptionKey(sub) !== key) continue;
+            if (!EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId)
+                || EventSubSubscriptionHelper.subscriptionKey(sub) !== key
+            ) continue;
             if (!await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, app.clientId)) return "failed";
         }
 
@@ -260,8 +281,12 @@ export class EventSubPublicSubscriptionManager {
             .map((sub: EventSubSubscription): string => EventSubSubscriptionHelper.subscriptionKey(sub)));
         const conduitId: string = app.conduitId;
         const missing: RESTPostEventSubSubscriptionRequestBody[] = restored.publicSubs
-            .map((sub: PublicSubscription): RESTPostEventSubSubscriptionRequestBody => EventSubSubscriptionHelper.conduitRequest(sub, conduitId))
-            .filter((sub: RESTPostEventSubSubscriptionRequestBody): boolean => !existingKeys.has(EventSubSubscriptionHelper.subscriptionKey(sub)));
+            .map((sub: PublicSubscription): RESTPostEventSubSubscriptionRequestBody =>
+                EventSubSubscriptionHelper.conduitRequest(sub, conduitId),
+            )
+            .filter((sub: RESTPostEventSubSubscriptionRequestBody): boolean =>
+                !existingKeys.has(EventSubSubscriptionHelper.subscriptionKey(sub)),
+            );
 
         if (missing.length > 0) {
             this.logger.info("EVENTSUB", "Restoring public subscriptions", {
@@ -274,11 +299,18 @@ export class EventSubPublicSubscriptionManager {
         await this.adoptPublicSubscriptions(app, accessToken, restored);
     }
 
-    /** Public subscriptions of an orphaned conduit: public types of users that never authorized the app – requested by it. */
+    /**
+     * Public subscriptions of an orphaned conduit: public types of users that never authorized the app – requested by
+     * it.
+     */
     private async adoptPublicSubscriptions(app: App, accessToken: string, restored: RestoredUsers): Promise<void> {
         if (!app.conduitId) return;
 
-        const knownKeys: Set<string> = new Set<string>(restored.publicSubs.map((sub: PublicSubscription): string => EventSubSubscriptionHelper.subscriptionKey(sub)));
+        const knownKeys: Set<string> = new Set<string>(
+            restored.publicSubs.map((sub: PublicSubscription): string =>
+                EventSubSubscriptionHelper.subscriptionKey(sub),
+            ),
+        );
         const adopted: RESTPostEventSubSubscriptionRequestBody[] = [];
         for (const sub of restored.adoptedSubs) {
             const key: string = EventSubSubscriptionHelper.subscriptionKey(sub);

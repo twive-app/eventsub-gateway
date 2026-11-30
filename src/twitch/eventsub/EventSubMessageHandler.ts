@@ -28,7 +28,10 @@ interface EventSubDeliveredSubscription {
     transport?: EventSubDeliveryTransport;
 }
 
-/** Handles verified EventSub messages: forwards events to the sessions and hands grants, revokes and revocations to the managers. */
+/**
+ * Handles verified EventSub messages: forwards events to the sessions and hands grants, revokes and revocations to the
+ * managers.
+ */
 @Bean()
 export class EventSubMessageHandler {
     @Autowired()
@@ -53,25 +56,44 @@ export class EventSubMessageHandler {
     private readonly removedVersions: Set<string> = new Set<string>();
 
     /** A notification: dispatch it to every session of the app, then the grant/revoke bookkeeping. */
-    public async handleNotification(clientId: string, notification: EventSubWebhookNotificationRequestBody): Promise<void> {
-        if (!await this.isFromCurrentConduit(clientId, notification.subscription as EventSubDeliveredSubscription)) return;
+    public async handleNotification(
+        clientId: string,
+        notification: EventSubWebhookNotificationRequestBody,
+    ): Promise<void> {
+        if (!await this.isFromCurrentConduit(
+            clientId,
+            notification.subscription as EventSubDeliveredSubscription,
+        )) return;
 
         // Forward first – the bookkeeping (Helix calls for a grant) must not delay the event.
-        this.sessionDispatcher.dispatch(clientId, GatewayProtocol.toDispatchEventName(notification.subscription.type), notification.event);
+        this.sessionDispatcher.dispatch(
+            clientId,
+            GatewayProtocol.toDispatchEventName(notification.subscription.type),
+            notification.event,
+        );
 
         switch (notification.subscription.type) {
             case EventSubSubscriptionType.UserAuthorizationGrant:
-                await this.eventSubUserSubscriptionManager.userGranted(clientId, (notification.event as UserAuthorizationGrantEvent).user_id);
+                await this.eventSubUserSubscriptionManager.userGranted(
+                    clientId,
+                    (notification.event as UserAuthorizationGrantEvent).user_id,
+                );
                 break;
 
             case EventSubSubscriptionType.UserAuthorizationRevoke:
-                await this.eventSubUserSubscriptionManager.userRevoked(clientId, (notification.event as UserAuthorizationRevokeEvent).user_id);
+                await this.eventSubUserSubscriptionManager.userRevoked(
+                    clientId,
+                    (notification.event as UserAuthorizationRevokeEvent).user_id,
+                );
                 break;
         }
     }
 
     /** A revoked subscription: tell the sessions, then act on why Twitch revoked it. */
-    public async handleRevocation(clientId: string, revocation: EventSubWebhookRevokeSubscriptionRequestBody): Promise<void> {
+    public async handleRevocation(
+        clientId: string,
+        revocation: EventSubWebhookRevokeSubscriptionRequestBody,
+    ): Promise<void> {
         const {subscription}: EventSubWebhookRevokeSubscriptionRequestBody = revocation;
         if (!await this.isFromCurrentConduit(clientId, subscription as EventSubDeliveredSubscription)) return;
 
@@ -92,7 +114,8 @@ export class EventSubMessageHandler {
             }, error);
         }
 
-        // Without these two subscriptions no new users arrive – the conduit check or the next IDENTIFY subscribes again.
+        // Without these two subscriptions no new users arrive – the conduit check or the next IDENTIFY subscribes
+        // again.
         if (subscription.type === EventSubSubscriptionType.UserAuthorizationGrant
             || subscription.type === EventSubSubscriptionType.UserAuthorizationRevoke
         ) {
@@ -141,7 +164,10 @@ export class EventSubMessageHandler {
     }
 
     /** False for messages of another (orphaned) conduit of ours – they would reach every session twice. */
-    private async isFromCurrentConduit(clientId: string, subscription: EventSubDeliveredSubscription): Promise<boolean> {
+    private async isFromCurrentConduit(
+        clientId: string,
+        subscription: EventSubDeliveredSubscription,
+    ): Promise<boolean> {
         const transport: EventSubDeliveryTransport | undefined = subscription.transport;
         if (transport?.method !== "conduit" || !transport.conduit_id) return true;
 
@@ -149,7 +175,9 @@ export class EventSubMessageHandler {
         try {
             // The cached id answers the usual case; only a mismatch is checked against Redis.
             conduitId = await this.appStore.getConduitId(clientId);
-            if (conduitId && conduitId !== transport.conduit_id) conduitId = await this.appStore.getConduitId(clientId, true);
+            if (conduitId
+                && conduitId !== transport.conduit_id
+            ) conduitId = await this.appStore.getConduitId(clientId, true);
         } catch (error) {
             // Rather twice than lost.
             this.logger.warnThrottled("EVENTSUB", "Could not check the conduit of an event, delivering it anyway", {

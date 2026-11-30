@@ -119,7 +119,10 @@ export class ConnectionRegistry {
         return this.connections.size;
     }
 
-    /** Sends a payload or an already serialized frame; a client that reads too slowly is closed with 4000 before it misses more than it can RESUME. */
+    /**
+     * Sends a payload or an already serialized frame; a client that reads too slowly is closed with 4000 before it
+     * misses more than it can RESUME.
+     */
     public send(connection: LocalConnection, payload: GatewayPayload | string): boolean {
         if (!this.isOpen(connection)) return false;
 
@@ -167,7 +170,9 @@ export class ConnectionRegistry {
         return connection.socket.readyState === webSocketOpen;
     }
 
-    /** Counts a client message in its fixed window (starting with the first message); false once the limit is exceeded. */
+    /**
+     * Counts a client message in its fixed window (starting with the first message); false once the limit is exceeded.
+     */
     public consumeRateLimit(connection: LocalConnection, maxMessages: number, windowMs: number): boolean {
         const now: number = Date.now();
         if (now >= connection.rateLimitWindowEndsAt) {
@@ -206,7 +211,8 @@ export class ConnectionRegistry {
 
         if (pending.length === 0) return;
 
-        // Pending connections: their Redis entry expires with the identify timeout (and is renewed after a failed attempt).
+        // Pending connections: their Redis entry expires with the identify timeout (and is renewed after a failed
+        // attempt).
         let states: ConnectionState[];
         try {
             states = await this.connectionStore.getStates(pending);
@@ -217,7 +223,8 @@ export class ConnectionRegistry {
         pending.forEach((ref: ConnectionRef, index: number): void => {
             const connection: LocalConnection | undefined = this.get(ref.connectionId);
             const state: ConnectionState = states[index];
-            // Skip connections that closed, identified or started IDENTIFY/RESUME while Redis was read, and those still in time.
+            // Skip connections that closed, identified or started IDENTIFY/RESUME while Redis was read, and those still
+            // in time.
             if (!connection || connection.clientId || connection.authenticating || state.status !== "pending" || state.exists) return;
 
             const seconds: number = this.configManager.get().gateway.identifyTimeout / 1000;

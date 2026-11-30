@@ -65,7 +65,10 @@ const appTokenSchema = z.object({
 /** Cached app access token with the hash of the secret it was requested with. */
 export type AppToken = z.infer<typeof appTokenSchema>;
 
-/** Owns the Twitch keys of the applications in Redis: records, app access tokens, authorized users and public subscriptions. */
+/**
+ * Owns the Twitch keys of the applications in Redis: records, app access tokens, authorized users and public
+ * subscriptions.
+ */
 @Bean()
 export class AppStore {
     @Autowired()
@@ -104,7 +107,12 @@ export class AppStore {
         };
 
         // Two IDENTIFY`s at once may both get here – only one creates the record, the other reads it.
-        const created: boolean = await this.redisClient.createIfNotExists(RedisKeys.twitch.app(clientId), app, RedisKeys.twitch.appsIndex(), clientId);
+        const created: boolean = await this.redisClient.createIfNotExists(
+            RedisKeys.twitch.app(clientId),
+            app,
+            RedisKeys.twitch.appsIndex(),
+            clientId,
+        );
         if (created) {
             this.remember(clientId, app);
             return app;
@@ -117,11 +125,13 @@ export class AppStore {
 
     /** Changes fields of an application (safe against concurrent changes). */
     public async update(clientId: string, patch: AppPatch): Promise<App | null> {
-        return this.remember(clientId, await this.redisClient.updateJson(RedisKeys.twitch.app(clientId), appSchema, (app: App): App => ({
-            ...app,
+        const key: string = RedisKeys.twitch.app(clientId);
+        const app: App | null = await this.redisClient.updateJson(key, appSchema, (current: App): App => ({
+            ...current,
             ...patch,
             updatedAt: Date.now(),
-        })));
+        }));
+        return this.remember(clientId, app);
     }
 
     /** Marks the application as used right now (IDENTIFY, or a session during the inactivity check). */
@@ -133,7 +143,8 @@ export class AppStore {
     public async deactivate(clientId: string, cutoff: number): Promise<string | null> {
         let removedConduitId: string | null = null;
 
-        const app: App | null = await this.redisClient.updateJson(RedisKeys.twitch.app(clientId), appSchema, (current: App): App => {
+        const key: string = RedisKeys.twitch.app(clientId);
+        const app: App | null = await this.redisClient.updateJson(key, appSchema, (current: App): App => {
             // Reset per attempt – updateJson runs this again if the record changed meanwhile.
             removedConduitId = null;
             if (!current.conduitId || (current.lastActiveAt ?? current.updatedAt) > cutoff) return current;
@@ -153,7 +164,10 @@ export class AppStore {
         return removedConduitId;
     }
 
-    /** Deletes an app inactive since before `cutoff` with its token, users and public subscriptions; null if it was used again. */
+    /**
+     * Deletes an app inactive since before `cutoff` with its token, users and public subscriptions; null if it was used
+     * again.
+     */
     public async removeInactive(clientId: string, cutoff: number): Promise<App | null> {
         const raw: unknown = await this.redisClient.evalScript(removeInactiveScript, [
             RedisKeys.twitch.app(clientId),
@@ -196,7 +210,10 @@ export class AppStore {
 
     /** The public subscriptions the app requested. */
     public async getPublicSubscriptions(clientId: string): Promise<PublicSubscription[]> {
-        return await this.redisClient.getHashValues(RedisKeys.twitch.appPublicSubscriptions(clientId), publicSubscriptionSchema);
+        return await this.redisClient.getHashValues(
+            RedisKeys.twitch.appPublicSubscriptions(clientId),
+            publicSubscriptionSchema,
+        );
     }
 
     /** Remembers a public subscription under its key (type, version, condition). */

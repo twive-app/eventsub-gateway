@@ -14,7 +14,10 @@ export interface BotUserUpdate {
 // Bot changes within this window count as flapping (several clients with different bots).
 const botUserFlappingWindowMs: number = 5 * 60 * 1000;
 
-/** The bot user of an application (botUserId of IDENTIFY): checks it at Twitch, stores it and warns if it keeps changing. */
+/**
+ * The bot user of an application (botUserId of IDENTIFY): checks it at Twitch, stores it and warns if it keeps
+ * changing.
+ */
 @Bean()
 export class AppBotUserService {
     @Autowired()
@@ -30,7 +33,11 @@ export class AppBotUserService {
     private readonly botUserWarnings: Map<string, number> = new Map<string, number>();
 
     /** botUserId of IDENTIFY: undefined keeps the bot, null removes it, a new id is checked (null = unknown). */
-    public async updateBotUser(clientId: string, botUserId: string | null | undefined, accessToken: string): Promise<BotUserUpdate | null> {
+    public async updateBotUser(
+        clientId: string,
+        botUserId: string | null | undefined,
+        accessToken: string,
+    ): Promise<BotUserUpdate | null> {
         const app: App = await this.appStore.findOrCreate(clientId);
         if (botUserId === undefined || botUserId === app.botUserId) return {
             botUserId: app.botUserId,
@@ -61,7 +68,9 @@ export class AppBotUserService {
     /** Warns once per window if the bot of an app keeps changing. */
     private warnOnFlappingBotUser(clientId: string, botUserId: string | null): void {
         const now: number = Date.now();
-        const changes: number[] = (this.botUserChanges.get(clientId) ?? []).filter((at: number): boolean => now - at < botUserFlappingWindowMs);
+        const changes: number[] = (this.botUserChanges.get(clientId) ?? []).filter((at: number): boolean =>
+            now - at < botUserFlappingWindowMs,
+        );
         changes.push(now);
         this.botUserChanges.set(clientId, changes);
 

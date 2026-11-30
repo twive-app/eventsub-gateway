@@ -7,7 +7,8 @@ import {HttpErrorResponse} from "@core/http/HttpErrorResponse.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {ProxyService, RemoteAddress} from "@core/proxy/ProxyService.ts";
 
-type MethodHandlers = Partial<Record<RouteHttpMethod, (request: BunRequest, server: Server<undefined>) => Promise<Response>>>;
+type BunRouteHandler = (request: BunRequest, server: Server<undefined>) => Promise<Response>;
+type MethodHandlers = Partial<Record<RouteHttpMethod, BunRouteHandler>>;
 
 // Webhook payloads are small – larger bodies are rejected with 413 before anything is read.
 const maxRequestBodySize: number = 1024 * 1024;
@@ -34,7 +35,10 @@ export class HttpServer {
         const routes: Record<string, MethodHandlers> = {};
         for (const route of BeanManager.getServerRoutes()) {
             routes[route.path] ??= {};
-            routes[route.path][route.httpMethod] = (request: BunRequest, server: Server<undefined>): Promise<Response> =>
+            routes[route.path][route.httpMethod] = (
+                request: BunRequest,
+                server: Server<undefined>,
+            ): Promise<Response> =>
                 this.handle(route, request, server);
         }
 

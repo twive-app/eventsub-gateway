@@ -24,15 +24,28 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
     let live: Map<string, Client>;
 
     /** A session with a live connection. */
-    async function connect(connectionId: string, events: string[] | null = null): Promise<Client & {session: GatewaySessionData}> {
+    async function connect(
+        connectionId: string,
+        events: string[] | null = null,
+    ): Promise<Client & {session: GatewaySessionData}> {
         await connections.createPending(connectionId, "203.0.113.5");
         const claim: ClaimResult = await connections.claimPending(connectionId);
         if (claim.status !== "claimed") throw new Error("not claimed");
 
-        const session: GatewaySessionData = await sessions.create(app, events ? new Set<string>(events) : null, claim.pending);
+        const session: GatewaySessionData = await sessions.create(
+            app,
+            events ? new Set<string>(events) : null,
+            claim.pending,
+        );
         const client: Client = {
             received: [],
-            connection: {connectionId, sessionId: session.sessionId, sequence: 0, pendingDeliveries: 0, delivery: Promise.resolve()} as unknown as LocalConnection,
+            connection: {
+                connectionId,
+                sessionId: session.sessionId,
+                sequence: 0,
+                pendingDeliveries: 0,
+                delivery: Promise.resolve(),
+            } as unknown as LocalConnection,
         };
         live.set(connectionId, client);
         return {...client, session};
@@ -41,7 +54,9 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
     /** Waits until every client got `count` frames (dispatch is fire and forget). */
     async function settle(clients: Client[], count: number): Promise<void> {
         const deadline: number = Date.now() + 2000;
-        while (clients.some((client: Client): boolean => client.received.length < count) && Date.now() < deadline) await Bun.sleep(5);
+        const waiting: () => boolean = (): boolean =>
+            clients.some((client: Client): boolean => client.received.length < count);
+        while (waiting() && Date.now() < deadline) await Bun.sleep(5);
         // Anything sent twice would arrive now.
         await Bun.sleep(30);
     }
@@ -105,7 +120,8 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         await Bun.sleep(50);
 
         expect(client.received).toEqual([]);
-        expect((await sessions.getBuffered(app, client.session.sessionId, 0, 4)).map((payload: GatewayPayload): number | null => payload.s)).toEqual([1, 2, 3]);
+        const buffered: GatewayPayload[] = await sessions.getBuffered(app, client.session.sessionId, 0, 4);
+        expect(buffered.map((payload: GatewayPayload): number | null => payload.s)).toEqual([1, 2, 3]);
     });
 
     test("a gap – events dispatched while the connection was away – is filled from the buffer first", async (): Promise<void> => {

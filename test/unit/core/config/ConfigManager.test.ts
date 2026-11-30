@@ -105,7 +105,10 @@ describe("ConfigManager.load", (): void => {
             const file: string = path.join(directory, "secret");
             fs.writeFileSync(file, "secret-from-a-file\n");
 
-            const config: ConfigValues = loadConfig({TWITCH_WEBHOOK_SECRET: undefined, TWITCH_WEBHOOK_SECRET_FILE: file});
+            const config: ConfigValues = loadConfig({
+                TWITCH_WEBHOOK_SECRET: undefined,
+                TWITCH_WEBHOOK_SECRET_FILE: file,
+            });
             expect(config.twitch.webhook.secretKey).toBe("secret-from-a-file");
         });
 

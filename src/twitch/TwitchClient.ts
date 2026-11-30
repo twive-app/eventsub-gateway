@@ -55,7 +55,10 @@ export class TwitchClient {
     private metricsRegistry!: MetricsRegistry;
 
     /** App access token via the client credentials flow – fails if id or secret are wrong. */
-    public async requestAppToken(clientId: string, clientSecret: string): Promise<RESTPostClientCredentialsGrantFlowTokenResponseBody> {
+    public async requestAppToken(
+        clientId: string,
+        clientSecret: string,
+    ): Promise<RESTPostClientCredentialsGrantFlowTokenResponseBody> {
         return await this.post<RESTPostClientCredentialsGrantFlowTokenResponseBody>(OAuth2Endpoint.Token, {
             client_id: clientId,
             client_secret: clientSecret,
@@ -97,7 +100,12 @@ export class TwitchClient {
     }
 
     /** Points shard 0 to the webhook callback – Twitch then verifies the callback with a challenge. */
-    public async updateConduitShard(conduitId: string, callback: string, secret: string, auth: AppAuth): Promise<RESTPatchConduitShardsResponseBody> {
+    public async updateConduitShard(
+        conduitId: string,
+        callback: string,
+        secret: string,
+        auth: AppAuth,
+    ): Promise<RESTPatchConduitShardsResponseBody> {
         return await this.patch<RESTPatchConduitShardsResponseBody>(APIEndpoint.UpdateConduitShards, {
             conduit_id: conduitId,
             shards: [
@@ -114,17 +122,30 @@ export class TwitchClient {
     }
 
     /** Creates an EventSub subscription – 409 if it exists already. */
-    public async createSubscription(subscription: RESTPostEventSubSubscriptionRequestBody, auth: AppAuth): Promise<RESTPostEventSubSubscriptionResponseBody> {
-        return await this.post<RESTPostEventSubSubscriptionResponseBody>(APIEndpoint.CreateEventSubSubscription, subscription, this.headers(auth));
+    public async createSubscription(
+        subscription: RESTPostEventSubSubscriptionRequestBody,
+        auth: AppAuth,
+    ): Promise<RESTPostEventSubSubscriptionResponseBody> {
+        return await this.post<RESTPostEventSubSubscriptionResponseBody>(
+            APIEndpoint.CreateEventSubSubscription,
+            subscription,
+            this.headers(auth),
+        );
     }
 
     /** All subscriptions matching the filter, following the pagination. */
-    public async getSubscriptions(auth: AppAuth, filter: TwitchSubscriptionFilter = {}): Promise<EventSubSubscription[]> {
+    public async getSubscriptions(
+        auth: AppAuth,
+        filter: TwitchSubscriptionFilter = {},
+    ): Promise<EventSubSubscription[]> {
         return (await this.listSubscriptions(auth, filter)).subscriptions;
     }
 
     /** All subscriptions matching the filter plus the app's count and cost (from the last page). */
-    public async listSubscriptions(auth: AppAuth, filter: TwitchSubscriptionFilter = {}): Promise<TwitchSubscriptionList> {
+    public async listSubscriptions(
+        auth: AppAuth,
+        filter: TwitchSubscriptionFilter = {},
+    ): Promise<TwitchSubscriptionList> {
         const subscriptions: EventSubSubscription[] = [];
         let usage: TwitchSubscriptionUsage = {total: 0, total_cost: 0, max_total_cost: 0};
         let cursor: string | undefined = undefined;

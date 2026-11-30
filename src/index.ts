@@ -1,4 +1,5 @@
-// Entry point: the CLI commands run first and load nothing of the gateway – only starting it imports Main and every bean.
+// Entry point: the CLI commands run first and load nothing of the gateway – only starting it imports Main and every
+// bean.
 import packageJson from "../package.json";
 
 /** Host and port of the HTTP server, read straight from the environment (same defaults as SERVER_HOST/SERVER_PORT). */

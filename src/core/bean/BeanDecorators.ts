@@ -109,7 +109,10 @@ export function Cron(cronTime: string): MethodDecoratorFn {
     };
 }
 
-/** Runs the method when the process shuts down (SIGINT/SIGTERM, a failed startup, an uncaught exception), lowest order first. */
+/**
+ * Runs the method when the process shuts down (SIGINT/SIGTERM, a failed startup, an uncaught exception), lowest order
+ * first.
+ */
 export function ShutdownHook(order: number = 50): MethodDecoratorFn {
     return function (target: object, propertyKey: string, descriptor: PropertyDescriptor): void {
         BeanManager.addShutdownHook({

@@ -146,7 +146,8 @@ function wire(env: Record<string, string> = {}): void {
             storedTypes.push(types);
             return false;
         },
-        setupApplication: async (): Promise<App | null> => setupResult});
+        setupApplication: async (): Promise<App | null> => setupResult,
+    });
     provideBean("appStore", {getAuthorizedUsers: async (): Promise<string[]> => ["111", "222"]});
     provideBean("eventSubScopeService", {isCreatedForAuthorizedUsers: (type: string): boolean => type !== "channel.raid"});
     handler = new GatewayHandler();
@@ -354,7 +355,9 @@ describe("GatewayHandler RESUME", (): void => {
 
         expect(client.invalidSessions).toEqual(["Too many missed events to resume, IDENTIFY again"]);
         expect(abandoned).toBe(1);
-        expect(client.sent.some((payload: GatewayPayload): boolean => payload.op === GatewayOpCode.Dispatch)).toBe(false);
+        expect(client.sent.some((payload: GatewayPayload): boolean => payload.op === GatewayOpCode.Dispatch)).toBe(
+            false,
+        );
     });
 
     test("the connection that held the session until now is replaced", async (): Promise<void> => {

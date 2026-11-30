@@ -92,15 +92,26 @@ export class SessionStore {
     }
 
     /** Buffered events between two sequence numbers – fills a gap when a dispatch overtook a RESUME. */
-    public async getBuffered(clientId: string, sessionId: string, after: number, before: number): Promise<GatewayPayload[]> {
+    public async getBuffered(
+        clientId: string,
+        sessionId: string,
+        after: number,
+        before: number,
+    ): Promise<GatewayPayload[]> {
         const [raw]: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
             multi.lRange(RedisKeys.gateway.sessionBuffer(clientId, sessionId), 0, -1);
         });
-        return this.parseBuffer(raw).filter((payload: GatewayPayload): boolean => (payload.s ?? 0) > after && (payload.s ?? 0) < before);
+        return this.parseBuffer(raw).filter((payload: GatewayPayload): boolean =>
+            (payload.s ?? 0) > after && (payload.s ?? 0) < before,
+        );
     }
 
     /** Creates a session for an identified connection (READY). */
-    public async create(clientId: string, events: Set<string> | null, pending: PendingConnection): Promise<GatewaySessionData> {
+    public async create(
+        clientId: string,
+        events: Set<string> | null,
+        pending: PendingConnection,
+    ): Promise<GatewaySessionData> {
         const session: GatewaySessionData = {
             sessionId: crypto.randomUUID(),
             clientId,
@@ -136,7 +147,11 @@ export class SessionStore {
     }
 
     /** Attaches a session to a resuming connection and returns its replay buffer. */
-    public async attach(clientId: string, sessionId: string, pending: PendingConnection): Promise<AttachedSession | null> {
+    public async attach(
+        clientId: string,
+        sessionId: string,
+        pending: PendingConnection,
+    ): Promise<AttachedSession | null> {
         let previousConnectionId: string | null = null;
         const attached: GatewaySessionData | null = await this.redisClient.updateJson(
             RedisKeys.gateway.session(clientId, sessionId),
@@ -216,10 +231,15 @@ export class SessionStore {
 
     /** Deletes a session unconditionally. */
     public async destroy(clientId: string, sessionId: string): Promise<void> {
-        await this.redisClient.transaction((multi: RedisClientTransaction): void => this.addDestroy(multi, clientId, sessionId));
+        await this.redisClient.transaction((multi: RedisClientTransaction): void =>
+            this.addDestroy(multi, clientId, sessionId),
+        );
     }
 
-    /** Dispatches an event (data already serialized as JSON) to every session of an app; returns the connections to send it to. */
+    /**
+     * Dispatches an event (data already serialized as JSON) to every session of an app; returns the connections to send
+     * it to.
+     */
     public async dispatch(clientId: string, eventName: string, dataJson: string): Promise<DispatchTarget[]> {
         const sessionIds: string[] = await this.getSessionIds(clientId);
         if (sessionIds.length === 0) return [];
@@ -255,7 +275,9 @@ export class SessionStore {
         if (sessionIds.length === 0) return false;
 
         const sessions: (GatewaySessionData | null)[] = await this.getSessions(clientId, sessionIds);
-        const expired: string[] = sessionIds.filter((_sessionId: string, index: number): boolean => sessions[index] === null);
+        const expired: string[] = sessionIds.filter((_sessionId: string, index: number): boolean =>
+            sessions[index] === null,
+        );
         if (expired.length > 0) await this.removeFromIndex(clientId, ...expired);
 
         return expired.length < sessionIds.length;
@@ -300,7 +322,9 @@ export class SessionStore {
     /** Parses the raw replay buffer; invalid entries are skipped. */
     private parseBuffer(raw: unknown): GatewayPayload[] {
         return (Array.isArray(raw) ? raw as unknown[] : [])
-            .map((entry: unknown): GatewayPayload | null => this.redisClient.parse(entry, payloadSchema) as GatewayPayload | null)
+            .map((entry: unknown): GatewayPayload | null =>
+                this.redisClient.parse(entry, payloadSchema) as GatewayPayload | null,
+            )
             .filter((payload: GatewayPayload | null): payload is GatewayPayload => payload !== null);
     }
 
@@ -313,7 +337,9 @@ export class SessionStore {
             const sessionIds: string[] = await this.getSessionIds(clientId);
             const sessions: (GatewaySessionData | null)[] = await this.getSessions(clientId, sessionIds);
 
-            const expired: string[] = sessionIds.filter((_sessionId: string, index: number): boolean => sessions[index] === null);
+            const expired: string[] = sessionIds.filter((_sessionId: string, index: number): boolean =>
+                sessions[index] === null,
+            );
             await this.removeFromIndex(clientId, ...expired);
 
             for (const session of sessions) {

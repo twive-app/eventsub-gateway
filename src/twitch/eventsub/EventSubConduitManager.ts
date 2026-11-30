@@ -31,7 +31,10 @@ const workingShardStatuses: Set<string> = new Set<string>([
     APIConduitShardStatus.WebhookCallbackVerificationPending,
 ]);
 
-/** Manages the one conduit per application: create, reuse, point its shard to the webhook, delete orphans and unused ones. */
+/**
+ * Manages the one conduit per application: create, reuse, point its shard to the webhook, delete orphans and unused
+ * ones.
+ */
 @Bean()
 export class EventSubConduitManager {
     @Autowired()
@@ -140,7 +143,10 @@ export class EventSubConduitManager {
 
         const shard: APIConduitShard | undefined = shards[0];
         const status: string = shard?.status ?? "missing";
-        if (shard && workingShardStatuses.has(shard.status) && this.isOwnCallback(shard.transport.callback, app.clientId)) {
+        if (shard
+            && workingShardStatuses.has(shard.status)
+            && this.isOwnCallback(shard.transport.callback, app.clientId)
+        ) {
             // The last repair is verified – pending means Twitch is still at it.
             if (shard.status === APIConduitShardStatus.Enabled && this.unverifiedRepairs.delete(conduitId)) {
                 this.logger.success("CONDUIT", "Shard verified by Twitch, delivers to the webhook again", {
@@ -201,7 +207,12 @@ export class EventSubConduitManager {
     }
 
     /** Conduits whose shard points to our webhook but that aren't the app's conduit anymore. */
-    private async findOrphanedConduits(app: App, accessToken: string, conduits: APIConduit[], conduitId: string): Promise<string[]> {
+    private async findOrphanedConduits(
+        app: App,
+        accessToken: string,
+        conduits: APIConduit[],
+        conduitId: string,
+    ): Promise<string[]> {
         const orphaned: string[] = [];
         for (const conduit of conduits) {
             if (conduit.id === conduitId) continue;
@@ -225,7 +236,9 @@ export class EventSubConduitManager {
             }
 
             // Conduits with another callback belong to the developer – never touch them.
-            if (shards.some((shard: APIConduitShard): boolean => this.isOwnCallback(shard.transport.callback, app.clientId))) orphaned.push(conduit.id);
+            if (shards.some((shard: APIConduitShard): boolean =>
+                this.isOwnCallback(shard.transport.callback, app.clientId),
+            )) orphaned.push(conduit.id);
         }
         return orphaned;
     }

@@ -7,7 +7,9 @@ import type {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 
 const authFailureReason: string = "Too many failed authentication attempts, try again later";
 
-/** Connection limits in memory: total and per address (IPv6 per prefix); a blocked address gets no connection either. */
+/**
+ * Connection limits in memory: total and per address (IPv6 per prefix); a blocked address gets no connection either.
+ */
 @Bean()
 export class ConnectionLimitManager {
     @Autowired()

@@ -13,7 +13,8 @@ export const testCallbackUrl: string = "https://api.example.com/twitch/webhook/c
 export function loadConfig(env: Record<string, string | undefined> = {}): ConfigValues {
     const saved: Record<string, string | undefined> = {...process.env};
     for (const key of Object.keys(process.env)) {
-        if (configPrefixes.some((prefix: string): boolean => key.startsWith(prefix))) Reflect.deleteProperty(process.env, key);
+        if (!configPrefixes.some((prefix: string): boolean => key.startsWith(prefix))) continue;
+        Reflect.deleteProperty(process.env, key);
     }
 
     const variables: Record<string, string | undefined> = {

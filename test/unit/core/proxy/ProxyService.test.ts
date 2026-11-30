@@ -11,9 +11,14 @@ function service(trustedProxies: string): ProxyService {
 }
 
 /** Resolves a request from this socket address with this X-Forwarded-For. */
-function resolve(proxy: ProxyService, socketAddress: string, forwardedFor?: string): {address: string; socketAddress: string} {
+function resolve(
+    proxy: ProxyService,
+    socketAddress: string,
+    forwardedFor?: string,
+): {address: string; socketAddress: string} {
     const request: Request = new Request("http://localhost/health", {headers: forwardedFor ? {"x-forwarded-for": forwardedFor} : {}});
-    const server: Server<undefined> = {requestIP: (): {address: string} => ({address: socketAddress})} as unknown as Server<undefined>;
+    const server: Server<undefined> = {requestIP: (): {address: string} =>
+        ({address: socketAddress})} as unknown as Server<undefined>;
     return proxy.resolve(request, server);
 }
 

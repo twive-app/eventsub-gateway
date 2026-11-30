@@ -134,7 +134,12 @@ function toSubscriptionType(name: string): string | null {
 }
 
 /** A frame with all four fields. */
-function createPayload<D>(op: GatewayOpCode, d: D | null = null, t: string | null = null, s: number | null = null): GatewayPayload<D> {
+function createPayload<D>(
+    op: GatewayOpCode,
+    d: D | null = null,
+    t: string | null = null,
+    s: number | null = null,
+): GatewayPayload<D> {
     return {op, d, s, t};
 }
 

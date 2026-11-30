@@ -55,9 +55,13 @@ export class EventSubWebhookController {
         // client_id in our callback URL tells which application the message belongs to.
         const clientId: string | null = new URL(request.url).searchParams.get("client_id");
 
-        const signature: string | null = request.headers.get(EventSubWebhookRequestHeader.TwitchEventSubMessageSignature);
+        const signature: string | null = request.headers.get(
+            EventSubWebhookRequestHeader.TwitchEventSubMessageSignature,
+        );
         const messageId: string | null = request.headers.get(EventSubWebhookRequestHeader.TwitchEventSubMessageId);
-        const timestamp: string | null = request.headers.get(EventSubWebhookRequestHeader.TwitchEventSubMessageTimestamp);
+        const timestamp: string | null = request.headers.get(
+            EventSubWebhookRequestHeader.TwitchEventSubMessageTimestamp,
+        );
         const messageType: EventSubWebhookMessageType | null = request.headers.get(
             EventSubWebhookRequestHeader.TwitchEventSubMessageType,
         ) as EventSubWebhookMessageType | null;
@@ -97,7 +101,9 @@ export class EventSubWebhookController {
 
         if (messageType === EventSubWebhookMessageType.WebhookCallbackVerification) {
             // Webhook subscriptions send `subscription` along, a conduit shard verification only the `challenge`.
-            const verification: Partial<EventSubWebhookVerificationChallengeRequestBody> = body as Partial<EventSubWebhookVerificationChallengeRequestBody>;
+            const verification: Partial<EventSubWebhookVerificationChallengeRequestBody> =
+                body as Partial<EventSubWebhookVerificationChallengeRequestBody>;
+
             if (typeof verification.challenge !== "string" || verification.challenge.length === 0) {
                 this.logger.warn("WEBHOOK", "Verification without challenge (400)", {
                     app: clientId,
@@ -170,7 +176,8 @@ export class EventSubWebhookController {
         // Answer 204 right away, Twitch expects a response within a few seconds.
         switch (messageType) {
             case EventSubWebhookMessageType.Revocation:
-                const revocation: EventSubWebhookRevokeSubscriptionRequestBody = body as EventSubWebhookRevokeSubscriptionRequestBody;
+                const revocation: EventSubWebhookRevokeSubscriptionRequestBody =
+                    body as EventSubWebhookRevokeSubscriptionRequestBody;
 
                 this.logger.info("WEBHOOK", "Subscription revoked by Twitch", {
                     app: clientId,
@@ -184,7 +191,8 @@ export class EventSubWebhookController {
                 });
 
             case EventSubWebhookMessageType.Notification:
-                const notification: EventSubWebhookNotificationRequestBody = body as EventSubWebhookNotificationRequestBody;
+                const notification: EventSubWebhookNotificationRequestBody =
+                    body as EventSubWebhookNotificationRequestBody;
 
                 this.logger.debug("WEBHOOK", "Notification", {
                     message: messageId,
@@ -192,7 +200,11 @@ export class EventSubWebhookController {
                     type: notification.subscription.type,
                 });
                 this.count(messageType, "accepted");
-                this.process(this.eventSubMessageHandler.handleNotification(clientId, notification), clientId, messageId);
+                this.process(
+                    this.eventSubMessageHandler.handleNotification(clientId, notification),
+                    clientId,
+                    messageId,
+                );
                 return new Response(null, {
                     status: 204,
                 });
@@ -210,8 +222,8 @@ export class EventSubWebhookController {
     }
 
     /**
-     * On shutdown, after the HTTP server stopped accepting webhooks and before Redis closes: waits (at most 5 s) for the
-     * messages still being processed – a grant cut off here would be lost, Twitch already got its 204.
+     * On shutdown, after the HTTP server stopped accepting webhooks and before Redis closes: waits (at most 5 s) for
+     * the messages still being processed – a grant cut off here would be lost, Twitch already got its 204.
      */
     @ShutdownHook(30)
     public async finishProcessing(waitMs: number = shutdownWaitMs): Promise<void> {
@@ -255,7 +267,9 @@ export class EventSubWebhookController {
         });
     }
 
-    /** Runs the processing in the background and remembers it until it's done; errors are logged with the message id. */
+    /**
+     * Runs the processing in the background and remembers it until it's done; errors are logged with the message id.
+     */
     private process(task: Promise<void>, clientId: string, messageId: string): void {
         const tracked: Promise<void> = task.catch((error: unknown): void => {
             this.logger.error("WEBHOOK", "Could not process a message", {
@@ -292,7 +306,13 @@ export class EventSubWebhookController {
     }
 
     /** Compares two signatures in constant time. */
-    private verifySignature(secret: string, messageId: string, timestamp: string, rawBody: string, signature: string): boolean {
+    private verifySignature(
+        secret: string,
+        messageId: string,
+        timestamp: string,
+        rawBody: string,
+        signature: string,
+    ): boolean {
         const expected: Buffer = Buffer.from(this.createSignature(secret, messageId, timestamp, rawBody));
         const received: Buffer = Buffer.from(signature);
 

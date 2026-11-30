@@ -35,7 +35,10 @@ export const RedisKeys = {
             return withPrefix(`twitch:apps:${clientId}:users`);
         },
 
-        /** HASH of the public subscriptions an application requested (POST /twitch/subscriptions), keyed by type + condition. */
+        /**
+         * HASH of the public subscriptions an application requested (POST /twitch/subscriptions), keyed by type +
+         * condition.
+         */
         appPublicSubscriptions(clientId: string): string {
             return withPrefix(`twitch:apps:${clientId}:public`);
         },

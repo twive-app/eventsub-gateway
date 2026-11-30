@@ -80,7 +80,11 @@ export class AppCleanupService {
         const conduitId: string | null = await this.appStore.deactivate(app.clientId, cutoff);
         if (!conduitId) return;
 
-        const deleted: boolean = await this.deleteConduit(app, conduitId, await this.appAuthenticator.getAppAccessToken(app.clientId));
+        const deleted: boolean = await this.deleteConduit(
+            app,
+            conduitId,
+            await this.appAuthenticator.getAppAccessToken(app.clientId),
+        );
         const fields: LogFields = {
             id: app.clientId,
             conduit: conduitId,
@@ -93,13 +97,17 @@ export class AppCleanupService {
     /** Removes the app with its token, users and public subscriptions from Redis and deletes a conduit it still has. */
     private async removeApp(app: App, cutoff: number, days: number): Promise<void> {
         // The token is removed together with the app – read it before.
-        const accessToken: string | null = app.conduitId ? await this.appAuthenticator.getAppAccessToken(app.clientId) : null;
+        const accessToken: string | null = app.conduitId
+            ? await this.appAuthenticator.getAppAccessToken(app.clientId)
+            : null;
 
         const removed: App | null = await this.appStore.removeInactive(app.clientId, cutoff);
         if (!removed) return;
         this.eventSubLimitService.forget(app.clientId);
 
-        const deleted: boolean = removed.conduitId ? await this.deleteConduit(removed, removed.conduitId, accessToken) : true;
+        const deleted: boolean = removed.conduitId
+            ? await this.deleteConduit(removed, removed.conduitId, accessToken)
+            : true;
         const fields: LogFields = {
             id: app.clientId,
             conduit: removed.conduitId,

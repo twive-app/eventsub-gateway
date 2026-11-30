@@ -53,7 +53,9 @@ const configFieldsSchema = z.object({
         inactiveAppDays: z.number().int().min(0).default(30),
         appRetentionDays: z.number().int().min(0).default(180),
     }).refine((gateway: {inactiveAppDays: number; appRetentionDays: number}): boolean => (
-        gateway.appRetentionDays === 0 || gateway.inactiveAppDays === 0 || gateway.appRetentionDays >= gateway.inactiveAppDays
+        gateway.appRetentionDays === 0
+        || gateway.inactiveAppDays === 0
+        || gateway.appRetentionDays >= gateway.inactiveAppDays
     ), {
         path: ["appRetentionDays"],
         error: "must be 0 or at least GATEWAY_INACTIVE_APP_DAYS",

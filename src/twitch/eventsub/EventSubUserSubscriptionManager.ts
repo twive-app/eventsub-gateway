@@ -51,8 +51,8 @@ export interface RestoredUsers {
 }
 
 /**
- * The subscriptions of the users who authorized the app: grant, revoke, resync and restore – one user's work strictly in
- * order – and the reconcile after the bot or the subscription types changed.
+ * The subscriptions of the users who authorized the app: grant, revoke, resync and restore – one user's work strictly
+ * in order – and the reconcile after the bot or the subscription types changed.
  */
 @Bean()
 export class EventSubUserSubscriptionManager {
@@ -121,7 +121,9 @@ export class EventSubUserSubscriptionManager {
         void this.runForUser(clientId, userId, "resync", async (): Promise<void> => {
             this.queuedResyncs.delete(key);
             const app: App | null = await this.appStore.find(clientId);
-            const accessToken: string | null = app?.conduitId ? await this.appAuthenticator.getAppAccessToken(clientId) : null;
+            const accessToken: string | null = app?.conduitId
+                ? await this.appAuthenticator.getAppAccessToken(clientId)
+                : null;
             if (!app || !accessToken) return;
 
             const outcome: UserSubscribeOutcome | null = await this.syncUserSubscriptions(app, accessToken, userId);
@@ -140,17 +142,24 @@ export class EventSubUserSubscriptionManager {
      * and on `adoptFrom` – leftover conduits of ours, after a Redis loss the only place that still knows the users.
      * The result lets EventSubPublicSubscriptionManager restore and take over the public subscriptions.
      */
-    public async restoreUserSubscriptions(app: App, accessToken: string, adoptFrom: string[] = []): Promise<RestoredUsers> {
+    public async restoreUserSubscriptions(
+        app: App,
+        accessToken: string,
+        adoptFrom: string[] = [],
+    ): Promise<RestoredUsers> {
         const userIds: Set<string> = new Set<string>(await this.appStore.getAuthorizedUsers(app.clientId));
 
-        const existingSubs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(accessToken, app.clientId);
+        const existingSubs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
+            accessToken,
+            app.clientId,
+        );
         const publicSubs: PublicSubscription[] = await this.appStore.getPublicSubscriptions(app.clientId);
         const publicKeys: Set<string> = new Set<string>(publicSubs.map((sub: PublicSubscription): string =>
             EventSubSubscriptionHelper.subscriptionKey(sub)),
         );
-        const adoptedSubs: EventSubSubscription[] = (existingSubs ?? []).filter((sub: EventSubSubscription): boolean => (
-            adoptFrom.some((conduitId: string): boolean => EventSubSubscriptionHelper.isOnConduit(sub, conduitId))
-        ));
+        const adoptedSubs: EventSubSubscription[] = (existingSubs ?? []).filter((sub: EventSubSubscription): boolean =>
+            adoptFrom.some((conduitId: string): boolean => EventSubSubscriptionHelper.isOnConduit(sub, conduitId)),
+        );
         const restored: RestoredUsers = {
             existingSubs,
             adoptedSubs,
@@ -226,10 +235,14 @@ export class EventSubUserSubscriptionManager {
         return run;
     }
 
-    /** Runs the work of one user (grant, revoke, restore) strictly in arrival order; different users run in parallel. */
+    /**
+     * Runs the work of one user (grant, revoke, restore) strictly in arrival order; different users run in parallel.
+     */
     private runForUser(clientId: string, userId: string, kind: string, task: () => Promise<void>): Promise<void> {
         const key: string = `${clientId}:${userId}`;
-        const next: Promise<void> = (this.userTasks.get(key) ?? Promise.resolve()).then(task).catch((error: unknown): void => {
+        const next: Promise<void> = (this.userTasks.get(key) ?? Promise.resolve()).then(
+            task,
+        ).catch((error: unknown): void => {
             this.logger.error("EVENTSUB", `Could not process the authorization ${kind}`, {
                 app: clientId,
                 user: userId,
@@ -257,7 +270,10 @@ export class EventSubUserSubscriptionManager {
         await this.appStore.removeAuthorizedUser(clientId, userId);
     }
 
-    /** The grant itself: the scopes of the user, then a reconcile if the bot or the subscription types changed meanwhile. */
+    /**
+     * The grant itself: the scopes of the user, then a reconcile if the bot or the subscription types changed
+     * meanwhile.
+     */
     private async grantUser(clientId: string, userId: string): Promise<void> {
         let app: App | null;
         try {
@@ -293,8 +309,15 @@ export class EventSubUserSubscriptionManager {
         ) void this.reconcileSubscriptions(clientId, accessToken);
     }
 
-    /** Subscribes a user to everything the granted scopes allow that isn't on the conduit yet; null if that couldn't be checked. */
-    private async syncUserSubscriptions(app: App, accessToken: string, userId: string): Promise<UserSubscribeOutcome | null> {
+    /**
+     * Subscribes a user to everything the granted scopes allow that isn't on the conduit yet; null if that couldn't be
+     * checked.
+     */
+    private async syncUserSubscriptions(
+        app: App,
+        accessToken: string,
+        userId: string,
+    ): Promise<UserSubscribeOutcome | null> {
         if (!app.conduitId) return null;
 
         const authorizations: Map<string, string[]> | null = await this.getAuthorizations(app, accessToken, [userId]);
@@ -305,7 +328,11 @@ export class EventSubUserSubscriptionManager {
     }
 
     /** Scopes per user (up to 10 per request); users without an authorization are missing, null if Twitch failed. */
-    private async getAuthorizations(app: App, accessToken: string, userIds: string[]): Promise<Map<string, string[]> | null> {
+    private async getAuthorizations(
+        app: App,
+        accessToken: string,
+        userIds: string[],
+    ): Promise<Map<string, string[]> | null> {
         let response: RESTGetAuthorizationByUserResponseBody;
         try {
             response = await this.twitchClient.getAuthorizations(userIds, {
@@ -329,10 +356,16 @@ export class EventSubUserSubscriptionManager {
     }
 
     /**
-     * Creates what the scopes allow and isn't on the conduit yet. `knownSubs` (all active subscriptions of the app, e.g.
-     * from a restore) saves the request for the user's subscriptions; null asks Twitch.
+     * Creates what the scopes allow and isn't on the conduit yet. `knownSubs` (all active subscriptions of the app,
+     * e.g. from a restore) saves the request for the user's subscriptions; null asks Twitch.
      */
-    private async subscribeUser(app: App, accessToken: string, userId: string, scopes: string[], knownSubs: EventSubSubscription[] | null): Promise<UserSubscribeOutcome | null> {
+    private async subscribeUser(
+        app: App,
+        accessToken: string,
+        userId: string,
+        scopes: string[],
+        knownSubs: EventSubSubscription[] | null,
+    ): Promise<UserSubscribeOutcome | null> {
         if (!app.conduitId) return null;
 
         // user_id matches every condition field, so this also finds the bot chat subscriptions of the channel.
@@ -369,9 +402,13 @@ export class EventSubUserSubscriptionManager {
 
     /** USER_SUBSCRIBED: the events of the user's own channel – not those of other channels it is the bot in. */
     private dispatchUserSubscribed(clientId: string, userId: string, reason: UserSubscribed["reason"], outcome: UserSubscribeOutcome): void {
-        const eventsOf: (subs: {type: string; condition: object}[]) => string[] = (subs: {type: string; condition: object}[]): string[] => [
+        const eventsOf: (subs: {type: string; condition: object}[]) => string[] = (
+            subs: {type: string; condition: object}[],
+        ): string[] => [
             ...new Set<string>(subs
-                .filter((sub: {type: string; condition: object}): boolean => EventSubSubscriptionHelper.getConditionUserId(sub) === userId)
+                .filter((sub: {type: string; condition: object}): boolean =>
+                    EventSubSubscriptionHelper.getConditionUserId(sub) === userId,
+                )
                 .map((sub: {type: string}): string => GatewayProtocol.toDispatchEventName(sub.type)),
             ),
         ].sort();
@@ -402,8 +439,8 @@ export class EventSubUserSubscriptionManager {
     }
 
     /**
-     * Deletes the user subscriptions that no longer fit – bot chat subscriptions of another bot, types the app no longer
-     * wants (requested public ones stay) – then creates the missing ones.
+     * Deletes the user subscriptions that no longer fit – bot chat subscriptions of another bot, types the app no
+     * longer wants (requested public ones stay) – then creates the missing ones.
      */
     private async reconcileOnce(clientId: string, accessToken: string): Promise<void> {
         // Read fresh: the bot or the types may have changed again since the run was queued.
@@ -416,7 +453,10 @@ export class EventSubUserSubscriptionManager {
             types: app.subscriptionTypes?.length ?? "all",
         });
 
-        const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(accessToken, clientId);
+        const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
+            accessToken,
+            clientId,
+        );
         if (!subs) return;
         const publicKeys: Set<string> = new Set<string>((await this.appStore.getPublicSubscriptions(clientId))
             .map((sub: PublicSubscription): string => EventSubSubscriptionHelper.subscriptionKey(sub)));
@@ -432,7 +472,9 @@ export class EventSubUserSubscriptionManager {
             // The authorization subscriptions have no user – they always stay.
             const unwanted: boolean = EventSubSubscriptionHelper.getConditionUserId(sub) !== null
                 && !EventSubSubscriptionHelper.isWantedType(app.subscriptionTypes, sub.type);
-            if ((otherBot || unwanted) && await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, clientId)) removed++;
+            if ((otherBot || unwanted)
+                && await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, clientId)
+            ) removed++;
         }
 
         if (removed > 0) this.logger.success("EVENTSUB", "Subscriptions that no longer fit removed", {

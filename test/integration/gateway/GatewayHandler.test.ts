@@ -52,7 +52,8 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
 
     /** Lets an event arrive from Twitch right after `method` of the SessionStore ran – inside IDENTIFY/RESUME. */
     function dispatchAfter(method: "create" | "attach"): void {
-        const target: Record<string, (...args: unknown[]) => Promise<unknown>> = sessions as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+        type SessionMethod = (...args: unknown[]) => Promise<unknown>;
+        const target: Record<string, SessionMethod> = sessions as unknown as Record<string, SessionMethod>;
         const original: (...args: unknown[]) => Promise<unknown> = target[method].bind(sessions);
         target[method] = async (...args: unknown[]): Promise<unknown> => {
             const result: unknown = await original(...args);

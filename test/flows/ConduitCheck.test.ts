@@ -87,7 +87,9 @@ describe("the conduit check every 5 minutes", (): void => {
 
     test("revoked authorization subscriptions are created again – new users are noticed again", async (): Promise<void> => {
         await gateway.twitch.revokeSubscriptions(clientId, "version_removed", (sub: {type: string}): boolean => sub.type.startsWith("user.authorization."));
-        await gateway.waitFor(async (): Promise<boolean> => (await gateway.appStore.find(clientId))?.hasAuthorizationSubscriptions === false);
+        await gateway.waitFor(async (): Promise<boolean> =>
+            (await gateway.appStore.find(clientId))?.hasAuthorizationSubscriptions === false,
+        );
 
         await gateway.appConduitCheckService.checkConduits();
 

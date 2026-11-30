@@ -68,10 +68,17 @@ describe("EventSubScopeService.forUser", (): void => {
 
     test("channel.moderate needs all moderator read scopes, warnings make it version 2", (): void => {
         const moderator: string[] = [
-            "moderator:read:blocked_terms", "moderator:read:chat_settings", "moderator:read:unban_requests",
-            "moderator:read:banned_users", "moderator:read:chat_messages", "moderator:read:moderators", "moderator:read:vips",
+            "moderator:read:blocked_terms",
+            "moderator:read:chat_settings",
+            "moderator:read:unban_requests",
+            "moderator:read:banned_users",
+            "moderator:read:chat_messages",
+            "moderator:read:moderators",
+            "moderator:read:vips",
         ];
-        const moderate: (scopes: string[]) => RESTPostEventSubSubscriptionRequestBody | undefined = (scopes: string[]): RESTPostEventSubSubscriptionRequestBody | undefined => service.forUser(scopes, null, user, transport, [])
+        const moderate: (scopes: string[]) => RESTPostEventSubSubscriptionRequestBody | undefined = (
+            scopes: string[],
+        ): RESTPostEventSubSubscriptionRequestBody | undefined => service.forUser(scopes, null, user, transport, [])
             .find((sub: RESTPostEventSubSubscriptionRequestBody): boolean => sub.type === "channel.moderate");
 
         expect(moderate(moderator.slice(1))).toBeUndefined();

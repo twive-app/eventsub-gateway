@@ -19,7 +19,8 @@ describe("IDENTIFY sets up the app at Twitch", (): void => {
     test("first IDENTIFY: conduit, verified shard, authorization subscriptions", async (): Promise<void> => {
         const app: App | null = await gateway.identify(clientId, secret);
 
-        const conduits: {id: string; shard: {status: string; callback: string} | null}[] = gateway.twitch.conduitsOf(clientId);
+        const conduits: {id: string; shard: {status: string; callback: string} | null}[] =
+            gateway.twitch.conduitsOf(clientId);
         expect(conduits).toHaveLength(1);
         expect(app?.conduitId).toBe(conduits[0].id);
         // The shard points to our webhook with the client id and passed Twitch's challenge.
@@ -47,7 +48,9 @@ describe("IDENTIFY sets up the app at Twitch", (): void => {
         gateway.twitch.deleteConduitExternally(gateway.twitch.conduitsOf(clientId)[0].id);
         const app: App | null = await gateway.identify(clientId, secret);
 
-        expect(gateway.twitch.conduitsOf(clientId).map((conduit: {id: string}): string => conduit.id)).toEqual([app?.conduitId as string]);
+        const conduitIds: string[] = gateway.twitch.conduitsOf(clientId)
+            .map((conduit: {id: string}): string => conduit.id);
+        expect(conduitIds).toEqual([app?.conduitId as string]);
         expect(gateway.twitch.subscriptionSummary(clientId)).toContain("channel.cheer 111");
         expect(gateway.logger.messages("warn")).toContain("Gone at Twitch, creating a new one");
     });

@@ -192,14 +192,20 @@ export class RedisClient {
     }
 
     /**
-     * Read-modify-write of a JSON value, retried if it changed meanwhile; null if the key is missing. Between attempts, it
-     * waits a random moment – callers that collided would otherwise read and write in lockstep again and collide again.
+     * Read-modify-write of a JSON value, retried if it changed meanwhile; null if the key is missing. Between attempts,
+     * it waits a random moment – callers that collided would otherwise read and write in lockstep again and collide
+     * again.
      */
     public async updateJson<T>(key: string, schema: ZodType<T>, mutate: (current: T) => T): Promise<T | null> {
-        for (let attempt: number = 1; attempt <= maxUpdateAttempts; attempt++) {
-            if (attempt > 1) await Bun.sleep(Math.random() * Math.min(updateBackoffBaseMs * 2 ** (attempt - 2), updateBackoffMaxMs));
+        // The written value, null if the key is missing, undefined if it changed meanwhile.
+        type Attempt = T | null | undefined;
 
-            const written: T | null | undefined = await this.execute(async (client: BunRedisClient): Promise<T | null | undefined> => {
+        for (let attempt: number = 1; attempt <= maxUpdateAttempts; attempt++) {
+            if (attempt > 1) await Bun.sleep(
+                Math.random() * Math.min(updateBackoffBaseMs * 2 ** (attempt - 2), updateBackoffMaxMs),
+            );
+
+            const written: Attempt = await this.execute(async (client: BunRedisClient): Promise<Attempt> => {
                 const raw: string | null = await client.get(key);
                 if (raw === null) return null;
 
@@ -208,7 +214,12 @@ export class RedisClient {
                 if (current === null) return null;
 
                 const next: T = mutate(current);
-                const swapped: unknown = await this.runScript(client, compareAndSetScript, [key], [raw, JSON.stringify(next)]);
+                const swapped: unknown = await this.runScript(
+                    client,
+                    compareAndSetScript,
+                    [key],
+                    [raw, JSON.stringify(next)],
+                );
                 // undefined = someone else changed the value in between, read it again.
                 return swapped === 1 ? next : undefined;
             });
@@ -228,7 +239,12 @@ export class RedisClient {
 
             const keys: string[] = multi.commands.flatMap((command: RedisCommand): string[] => command.keys);
             const args: string[] = [String(multi.commands.length)];
-            for (const command of multi.commands) args.push(command.name, String(command.keys.length), String(command.args.length), ...command.args);
+            for (const command of multi.commands) args.push(
+                command.name,
+                String(command.keys.length),
+                String(command.args.length),
+                ...command.args,
+            );
             return await this.runScript(client, transactionScript, keys, args) as unknown[];
         });
     }
@@ -246,7 +262,9 @@ export class RedisClient {
 
     /** Runs a Lua script; every key must be passed in `keys`, never built inside the script. */
     public evalScript(script: string, keys: string[], args: string[]): Promise<unknown> {
-        return this.execute(async (client: BunRedisClient): Promise<unknown> => await this.runScript(client, script, keys, args));
+        return this.execute(async (client: BunRedisClient): Promise<unknown> =>
+            await this.runScript(client, script, keys, args),
+        );
     }
 
     /** Adds members to a set. */

@@ -31,7 +31,9 @@ describe("ConnectionRegistry.consumeRateLimit", (): void => {
         const connection: LocalConnection = {rateLimitCount: 0, rateLimitWindowEndsAt: 0} as LocalConnection;
         setSystemTime(new Date("2026-11-16T12:00:00Z"));
 
-        expect([1, 2, 3].map((): boolean => registry.consumeRateLimit(connection, 3, 60000))).toEqual([true, true, true]);
+        expect([1, 2, 3].map((): boolean => registry.consumeRateLimit(connection, 3, 60000))).toEqual(
+            [true, true, true],
+        );
         expect(registry.consumeRateLimit(connection, 3, 60000)).toBe(false);
 
         setSystemTime(new Date("2026-11-16T12:01:00Z"));
@@ -59,7 +61,10 @@ describe("ConnectionRegistry.reconnectApp", (): void => {
         const registry: ConnectionRegistry = new ConnectionRegistry();
 
         const sockets: Record<string, WebSocketMockup> = {};
-        const identify: (connectionId: string, clientId: string | null) => void = (connectionId: string, clientId: string | null): void => {
+        const identify: (connectionId: string, clientId: string | null) => void = (
+            connectionId: string,
+            clientId: string | null,
+        ): void => {
             sockets[connectionId] = new WebSocketMockup(connectionId);
             const connection: LocalConnection = registry.add(sockets[connectionId].asSocket());
             connection.clientId = clientId;
@@ -73,7 +78,9 @@ describe("ConnectionRegistry.reconnectApp", (): void => {
         expect(registry.reconnectApp("abc", "App access token renewal, RESUME")).toBe(2);
 
         for (const id of ["c1", "c2"]) {
-            expect(sockets[id].frames.map((frame: {op: number}): number => frame.op)).toEqual([GatewayOpCode.Reconnect]);
+            expect(sockets[id].frames.map((frame: {op: number}): number => frame.op)).toEqual(
+                [GatewayOpCode.Reconnect],
+            );
             expect(sockets[id].closed).toEqual({code: GatewayCloseCode.ReconnectRequested, reason: "App access token renewal, RESUME"});
         }
         expect(sockets.c3.closed).toBeNull();

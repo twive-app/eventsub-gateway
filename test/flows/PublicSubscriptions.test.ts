@@ -6,6 +6,12 @@ const clientId: string = "gp762nuuoqcoxypju8c569th9wz7q5";
 const secret: string = "client-secret";
 let gateway: GatewayMockup;
 
+/** A subscription as GET /twitch/subscriptions lists it – only the fields the tests compare. */
+interface ListedSubscription {
+    type: string;
+    condition: Record<string, string>;
+}
+
 beforeEach(async (): Promise<void> => {
     gateway = new GatewayMockup();
     gateway.twitch.registerApp(clientId, secret);
@@ -30,7 +36,7 @@ async function call(method: string, body?: unknown, query: string = "", credenti
     return await gateway.subscriptionController.deleteSubscription(request, context);
 }
 
-const streamOnline: {type: string; condition: Record<string, string>} = {type: "stream.online", condition: {broadcaster_user_id: "555"}};
+const streamOnline: ListedSubscription = {type: "stream.online", condition: {broadcaster_user_id: "555"}};
 
 describe("subscribing to channels that never authorized the app", (): void => {
     test("POST creates it at Twitch with cost 1, GET lists it as requested", async (): Promise<void> => {
@@ -125,9 +131,9 @@ describe("filtering the list", (): void => {
         const response: Response = await call("GET", undefined, query);
         expect(response.status).toBe(200);
 
-        const body: {subscriptions: {type: string; condition: Record<string, string>}[]} = await response.json() as never;
+        const body: {subscriptions: ListedSubscription[]} = await response.json() as never;
         return body.subscriptions
-            .map((sub: {type: string; condition: Record<string, string>}): string =>
+            .map((sub: ListedSubscription): string =>
                 `${sub.type} ${Object.values(sub.condition).filter(Boolean).join(",")}`,
             )
             .sort();

@@ -28,12 +28,17 @@ export class AppTokenRenewalService {
     @Autowired()
     private logger!: Logger;
 
-    /** Hourly (quarter past, apart from the cleanup and the limit check): reconnects the clients of apps whose token expires soon. */
+    /**
+     * Hourly (quarter past, apart from the cleanup and the limit check): reconnects the clients of apps whose token
+     * expires soon.
+     */
     @Cron("0 15 * * * *")
     public async renewExpiringTokens(): Promise<void> {
         for (const clientId of await this.appStore.getClientIds()) {
             try {
-                if (!await this.appAuthenticator.needsRenewal(clientId) || !await this.sessionStore.hasSessions(clientId)) continue;
+                if (!await this.appAuthenticator.needsRenewal(clientId)
+                    || !await this.sessionStore.hasSessions(clientId)
+                ) continue;
 
                 const count: number = this.connectionRegistry.reconnectApp(clientId, "App access token renewal, RESUME");
                 if (count > 0) this.logger.info("AUTH", "App access token expires soon, clients asked to RESUME", {

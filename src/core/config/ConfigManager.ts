@@ -38,7 +38,9 @@ export class ConfigManager {
         return this.values;
     }
 
-    /** Reads and validates the environment – static, so the tests can load a configuration without the bean container. */
+    /**
+     * Reads and validates the environment – static, so the tests can load a configuration without the bean container.
+     */
     public static load(): ConfigValues {
         const raw: RawConfig = {};
         const sources: Map<string, string> = ConfigManager.applyEnvironment(raw);

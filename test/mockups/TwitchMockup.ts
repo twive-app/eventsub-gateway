@@ -32,10 +32,29 @@ type InjectedFailure = number | "network";
 /** Hands a webhook to the gateway – usually EventSubWebhookController.handleCallback. */
 export type WebhookReceiver = (request: Request) => Promise<Response>;
 
+/** A stored subscription with the app it belongs to. */
+type AppSubscription = StoredSubscription & {clientId: string};
+
+/** The fields of a shard update or a subscription transport the mockup reads. */
+interface ShardUpdate {
+    transport: {callback: string; secret: string};
+}
+
+interface TransportFields {
+    method?: string;
+    conduit_id?: string;
+}
+
 // Types every app may subscribe to for any channel – they cost 1 unless the user authorized the app.
 const publicTypes: Set<string> = new Set<string>([
-    "stream.online", "stream.offline", "channel.update", "channel.raid", "user.update",
-    "channel.shared_chat.begin", "channel.shared_chat.update", "channel.shared_chat.end",
+    "stream.online",
+    "stream.offline",
+    "channel.update",
+    "channel.raid",
+    "user.update",
+    "channel.shared_chat.begin",
+    "channel.shared_chat.update",
+    "channel.shared_chat.end",
 ]);
 const userFields: string[] = ["broadcaster_user_id", "to_broadcaster_user_id", "from_broadcaster_user_id", "moderator_user_id", "user_id"];
 const pageSize: number = 100;
@@ -52,7 +71,7 @@ export class TwitchMockup {
     private readonly apps: Map<string, string> = new Map<string, string>();
     private readonly tokens: Map<string, string> = new Map<string, string>();
     private readonly conduits: Map<string, StoredConduit> = new Map<string, StoredConduit>();
-    private readonly subscriptions: Map<string, StoredSubscription & {clientId: string}> = new Map<string, StoredSubscription & {clientId: string}>();
+    private readonly subscriptions: Map<string, AppSubscription> = new Map<string, AppSubscription>();
     // clientId → userId → scopes
     private readonly authorizations: Map<string, Map<string, string[]>> = new Map<string, Map<string, string[]>>();
     private readonly unknownUsers: Set<string> = new Set<string>();
@@ -84,7 +103,10 @@ export class TwitchMockup {
 
     /** The next `times` calls of "METHOD /path" fail with this status (or a network error). */
     public failNext(route: string, failure: InjectedFailure, times: number = 1): this {
-        this.failures.set(route, [...this.failures.get(route) ?? [], ...new Array<InjectedFailure>(times).fill(failure)]);
+        this.failures.set(
+            route,
+            [...this.failures.get(route) ?? [], ...new Array<InjectedFailure>(times).fill(failure)],
+        );
         return this;
     }
 
@@ -118,7 +140,12 @@ export class TwitchMockup {
     }
 
     /** An event happens – every enabled subscription with this type and condition gets it. */
-    public async emit(clientId: string, type: string, condition: Record<string, string>, event: Record<string, unknown>): Promise<void> {
+    public async emit(
+        clientId: string,
+        type: string,
+        condition: Record<string, string>,
+        event: Record<string, unknown>,
+    ): Promise<void> {
         await this.notify(clientId, type, condition, event);
     }
 
@@ -127,8 +154,15 @@ export class TwitchMockup {
         this.removeConduit(conduitId);
     }
 
-    /** Twitch revokes subscriptions with this status (e.g. authorization_revoked after a password change) – the users stay authorized. */
-    public async revokeSubscriptions(clientId: string, status: string, matches: (sub: StoredSubscription) => boolean): Promise<void> {
+    /**
+     * Twitch revokes subscriptions with this status (e.g. authorization_revoked after a password change) – the users
+     * stay authorized.
+     */
+    public async revokeSubscriptions(
+        clientId: string,
+        status: string,
+        matches: (sub: StoredSubscription) => boolean,
+    ): Promise<void> {
         for (const sub of this.subscriptionsOf(clientId)) {
             if (!matches(sub)) continue;
             sub.status = status;
@@ -137,7 +171,9 @@ export class TwitchMockup {
         }
     }
 
-    /** The gateway's callback can't be reached from Twitch (DNS, TLS, proxy) – verifications fail, nothing is delivered. */
+    /**
+     * The gateway's callback can't be reached from Twitch (DNS, TLS, proxy) – verifications fail, nothing is delivered.
+     */
     public setUnreachable(unreachable: boolean): this {
         this.unreachable = unreachable;
         return this;
@@ -159,8 +195,10 @@ export class TwitchMockup {
     }
 
     /** The subscriptions of an app. */
-    public subscriptionsOf(clientId: string): (StoredSubscription & {clientId: string})[] {
-        return [...this.subscriptions.values()].filter((sub: StoredSubscription & {clientId: string}): boolean => sub.clientId === clientId);
+    public subscriptionsOf(clientId: string): AppSubscription[] {
+        return [...this.subscriptions.values()].filter((sub: AppSubscription): boolean =>
+            sub.clientId === clientId,
+        );
     }
 
     /** "type user" of every subscription, sorted – compact for assertions. */
@@ -178,7 +216,10 @@ export class TwitchMockup {
     // ---- the HTTP API -----------------------------------------------------------------------------------------------
 
     /** Drop-in for globalThis.fetch: answers Twitch, refuses everything else. */
-    public readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    public readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = async (
+        input: string | URL | Request,
+        init?: RequestInit,
+    ): Promise<Response> => {
         const request: Request = new Request(input instanceof URL ? input.toString() : input as string, init);
         const url: URL = new URL(request.url);
         if (url.host !== "api.twitch.tv" && url.host !== "id.twitch.tv") throw new Error(`TwitchMockup: unexpected request to ${url.host}`);
@@ -209,17 +250,38 @@ export class TwitchMockup {
         if (!clientId) return TwitchMockup.error(401, "Invalid OAuth token");
 
         switch (route) {
-            case "GET /users": return this.users(url.searchParams);
-            case "GET /eventsub/conduits": return this.listConduits(clientId);
-            case "POST /eventsub/conduits": return this.createConduit(clientId);
-            case "DELETE /eventsub/conduits": return this.deleteConduit(clientId, url.searchParams.get("id"));
-            case "GET /eventsub/conduits/shards": return this.listShards(clientId, url.searchParams.get("conduit_id"));
-            case "PATCH /eventsub/conduits/shards": return await this.updateShard(clientId, body);
-            case "POST /eventsub/subscriptions": return this.createSubscription(clientId, body);
-            case "GET /eventsub/subscriptions": return this.listSubscriptions(clientId, url.searchParams);
-            case "DELETE /eventsub/subscriptions": return this.deleteSubscription(clientId, url.searchParams.get("id"));
-            case "GET /authorization/users": return this.listAuthorizations(clientId, url.searchParams.getAll("user_id"));
-            default: return TwitchMockup.error(404, `TwitchMockup doesn't know ${route}`);
+            case "GET /users":
+                return this.users(url.searchParams);
+
+            case "GET /eventsub/conduits":
+                return this.listConduits(clientId);
+
+            case "POST /eventsub/conduits":
+                return this.createConduit(clientId);
+
+            case "DELETE /eventsub/conduits":
+                return this.deleteConduit(clientId, url.searchParams.get("id"));
+
+            case "GET /eventsub/conduits/shards":
+                return this.listShards(clientId, url.searchParams.get("conduit_id"));
+
+            case "PATCH /eventsub/conduits/shards":
+                return await this.updateShard(clientId, body);
+
+            case "POST /eventsub/subscriptions":
+                return this.createSubscription(clientId, body);
+
+            case "GET /eventsub/subscriptions":
+                return this.listSubscriptions(clientId, url.searchParams);
+
+            case "DELETE /eventsub/subscriptions":
+                return this.deleteSubscription(clientId, url.searchParams.get("id"));
+
+            case "GET /authorization/users":
+                return this.listAuthorizations(clientId, url.searchParams.getAll("user_id"));
+
+            default:
+                return TwitchMockup.error(404, `TwitchMockup doesn't know ${route}`);
         }
     }
 
@@ -247,7 +309,12 @@ export class TwitchMockup {
     }
 
     private listConduits(clientId: string): Response {
-        return Response.json({data: this.conduitsOf(clientId).map((conduit: {id: string}): Record<string, unknown> => ({id: conduit.id, shard_count: 1}))});
+        const data: Record<string, unknown>[] = this.conduitsOf(clientId)
+            .map((conduit: {id: string}): Record<string, unknown> => ({
+                id: conduit.id,
+                shard_count: 1,
+            }));
+        return Response.json({data});
     }
 
     private createConduit(clientId: string): Response {
@@ -277,7 +344,7 @@ export class TwitchMockup {
         const conduit: StoredConduit | undefined = this.conduits.get(String(body.conduit_id));
         if (!conduit || conduit.clientId !== clientId) return TwitchMockup.error(404, "conduit not found");
 
-        const shard: {transport: {callback: string; secret: string}} = (body.shards as {transport: {callback: string; secret: string}}[])[0];
+        const shard: ShardUpdate = (body.shards as ShardUpdate[])[0];
         conduit.shard = {status: "webhook_callback_verification_pending", callback: shard.transport.callback, secret: shard.transport.secret};
 
         const challenge: string = crypto.randomUUID();
@@ -289,7 +356,7 @@ export class TwitchMockup {
 
     /** 409 for a duplicate, 403 without the user's authorization, 429 over the cost limit. */
     private createSubscription(clientId: string, body: Record<string, unknown>): Response {
-        const transport: {method?: string; conduit_id?: string} = body.transport as {method?: string; conduit_id?: string};
+        const transport: TransportFields = body.transport as TransportFields;
         const conduit: StoredConduit | undefined = this.conduits.get(transport?.conduit_id ?? "");
         if (transport?.method !== "conduit" || conduit?.clientId !== clientId) return TwitchMockup.error(400, "invalid transport");
 
@@ -298,7 +365,9 @@ export class TwitchMockup {
         const condition: Record<string, string> = body.condition as Record<string, string>;
         const key: string = TwitchMockup.key(type, version, condition);
 
-        if (this.subscriptionsOf(clientId).some((sub: StoredSubscription): boolean => sub.transport.conduit_id === conduit.id && TwitchMockup.key(sub.type, sub.version, sub.condition) === key)) {
+        if (this.subscriptionsOf(clientId).some((sub: StoredSubscription): boolean =>
+            sub.transport.conduit_id === conduit.id && TwitchMockup.key(sub.type, sub.version, sub.condition) === key,
+        )) {
             return TwitchMockup.error(409, "subscription already exists");
         }
 
@@ -313,7 +382,7 @@ export class TwitchMockup {
         // Twitch's subscription limit: 429 like the rate limit, but with requests left.
         if (this.totalCost(clientId) + cost > this.maxTotalCost) return TwitchMockup.error(429, "subscription limit exceeded", {"Ratelimit-Remaining": "799"});
 
-        const sub: StoredSubscription & {clientId: string} = {
+        const sub: AppSubscription = {
             id: crypto.randomUUID(),
             status: "enabled",
             type,
@@ -334,16 +403,21 @@ export class TwitchMockup {
         if (filters.length > 1) return TwitchMockup.error(400, "only one filter allowed");
 
         const userId: string | null = query.get("user_id");
-        const matching: StoredSubscription[] = this.subscriptionsOf(clientId).filter((sub: StoredSubscription): boolean => (
-            (!userId || Object.values(sub.condition).includes(userId))
-            && (!query.has("type") || sub.type === query.get("type"))
-            && (!query.has("status") || sub.status === query.get("status"))
-        ));
+        const matching: StoredSubscription[] = this.subscriptionsOf(clientId)
+            .filter((sub: StoredSubscription): boolean => (
+                (!userId || Object.values(sub.condition).includes(userId))
+                && (!query.has("type") || sub.type === query.get("type"))
+                && (!query.has("status") || sub.status === query.get("status"))
+            ));
 
         const start: number = Number(query.get("after") ?? 0);
         const page: StoredSubscription[] = matching.slice(start, start + pageSize);
         const cursor: string | undefined = start + pageSize < matching.length ? String(start + pageSize) : undefined;
-        return Response.json({data: page.map((sub: StoredSubscription): StoredSubscription => this.view(sub)), pagination: cursor ? {cursor} : {}, ...this.usage(clientId)});
+        return Response.json({
+            data: page.map((sub: StoredSubscription): StoredSubscription => this.view(sub)),
+            pagination: cursor ? {cursor} : {},
+            ...this.usage(clientId),
+        });
     }
 
     private deleteSubscription(clientId: string, id: string | null): Response {
@@ -358,16 +432,27 @@ export class TwitchMockup {
 
         const authorized: Map<string, string[]> = this.usersOf(clientId);
         return Response.json({
-            data: userIds.filter((id: string): boolean => authorized.has(id)).map((id: string): Record<string, unknown> => ({
-                user_id: id, user_login: `user${id}`, user_name: `User${id}`, scopes: authorized.get(id),
-            })),
+            data: userIds
+                .filter((id: string): boolean => authorized.has(id))
+                .map((id: string): Record<string, unknown> => ({
+                    user_id: id,
+                    user_login: `user${id}`,
+                    user_name: `User${id}`,
+                    scopes: authorized.get(id),
+                })),
         });
     }
 
-    // ---- webhooks -----------------------------------------------------------------------------------------------------
+    // ---- webhooks
+    // -----------------------------------------------------------------------------------------------------
 
     /** A notification for every enabled subscription of the app with this type and condition. */
-    private async notify(clientId: string, type: string, condition: Record<string, string>, event: Record<string, unknown>): Promise<void> {
+    private async notify(
+        clientId: string,
+        type: string,
+        condition: Record<string, string>,
+        event: Record<string, unknown>,
+    ): Promise<void> {
         const key: string = TwitchMockup.key(type, "", condition);
         for (const sub of this.subscriptionsOf(clientId)) {
             if (sub.status !== "enabled" || TwitchMockup.key(sub.type, "", sub.condition) !== key) continue;
@@ -383,7 +468,11 @@ export class TwitchMockup {
     }
 
     /** A signed webhook request to the shard's callback; null without a receiver. */
-    private async send(shard: {callback: string; secret: string}, type: string, body: Record<string, unknown>): Promise<Response | null> {
+    private async send(
+        shard: {callback: string; secret: string},
+        type: string,
+        body: Record<string, unknown>,
+    ): Promise<Response | null> {
         if (!this.receiver || this.unreachable) return null;
 
         const messageId: string = crypto.randomUUID();
@@ -404,7 +493,8 @@ export class TwitchMockup {
         }));
     }
 
-    // ---- helpers ------------------------------------------------------------------------------------------------------
+    // ---- helpers
+    // ------------------------------------------------------------------------------------------------------
 
     private usersOf(clientId: string): Map<string, string[]> {
         let users: Map<string, string[]> | undefined = this.authorizations.get(clientId);
@@ -416,7 +506,9 @@ export class TwitchMockup {
     }
 
     private conditionUsers(condition: Record<string, string>): string[] {
-        return userFields.map((field: string): string | undefined => condition[field]).filter((id: string | undefined): id is string => Boolean(id));
+        return userFields.map((field: string): string | undefined => condition[field]).filter(
+            (id: string | undefined): id is string => Boolean(id),
+        );
     }
 
     private removeConduit(id: string): void {
@@ -427,20 +519,38 @@ export class TwitchMockup {
     }
 
     private totalCost(clientId: string): number {
-        return this.subscriptionsOf(clientId).reduce((sum: number, sub: StoredSubscription): number => sum + sub.cost, 0);
+        return this.subscriptionsOf(clientId).reduce(
+            (sum: number, sub: StoredSubscription): number => sum + sub.cost,
+            0,
+        );
     }
 
     private usage(clientId: string): {total: number; total_cost: number; max_total_cost: number} {
-        return {total: this.subscriptionsOf(clientId).length, total_cost: this.totalCost(clientId), max_total_cost: this.maxTotalCost};
+        return {
+            total: this.subscriptionsOf(clientId).length,
+            total_cost: this.totalCost(clientId),
+            max_total_cost: this.maxTotalCost,
+        };
     }
 
     /** The subscription without the mockup's own fields. */
     private view(sub: StoredSubscription): StoredSubscription {
-        return {id: sub.id, status: sub.status, type: sub.type, version: sub.version, condition: sub.condition, created_at: sub.created_at, transport: sub.transport, cost: sub.cost};
+        return {
+            id: sub.id,
+            status: sub.status,
+            type: sub.type,
+            version: sub.version,
+            condition: sub.condition,
+            created_at: sub.created_at,
+            transport: sub.transport,
+            cost: sub.cost,
+        };
     }
 
     private static key(type: string, version: string, condition: Record<string, string>): string {
-        const fields: [string, string][] = Object.entries(condition).filter((entry: [string, string]): boolean => Boolean(entry[1])).sort();
+        const fields: [string, string][] = Object.entries(condition)
+            .filter((entry: [string, string]): boolean => Boolean(entry[1]))
+            .sort();
         return `${type}:${version}:${JSON.stringify(fields)}`;
     }
 

@@ -38,7 +38,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     /** Dispatches an event and returns session → sequence number of every target. */
     async function dispatch(eventName: string, data: unknown = {}): Promise<Record<string, number | null>> {
         const targets: DispatchTarget[] = await sessions.dispatch(app, eventName, JSON.stringify(data));
-        return Object.fromEntries(targets.map((target: DispatchTarget): [string, number | null] => [target.sessionId, target.sequence]));
+        return Object.fromEntries(
+            targets.map((target: DispatchTarget): [string, number | null] => [target.sessionId, target.sequence]),
+        );
     }
 
     beforeAll(async (): Promise<void> => {
@@ -68,7 +70,10 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({clientId: app, events: ["CHANNEL_CHEER"], connectionId: "c1"});
         expect(await redis.raw.get(RedisKeys.gateway.sessionSeq(app, session.sessionId))).toBe("0");
         expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([session.sessionId]);
-        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(attachedTtl - 2000, attachedTtl + 1);
+        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(
+            attachedTtl - 2000,
+            attachedTtl + 1,
+        );
 
         expect(await redis.exists(RedisKeys.gateway.pendingConnection("c1"))).toBe(false);
         expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({connectionId: "c1", sessionId: session.sessionId});
@@ -92,8 +97,13 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const session: GatewaySessionData = await identified("c1");
         for (let i: number = 0; i < 5; i++) await dispatch("CHANNEL_CHEER", {i});
 
-        expect((await buffer(session.sessionId)).map((payload: GatewayPayload): number | null => payload.s)).toEqual([3, 4, 5]);
-        expect(await redis.ttl(RedisKeys.gateway.sessionBuffer(app, session.sessionId))).toBeWithin(attachedTtl - 2000, attachedTtl + 1);
+        const sequences: (number | null)[] = (await buffer(session.sessionId))
+            .map((payload: GatewayPayload): number | null => payload.s);
+        expect(sequences).toEqual([3, 4, 5]);
+        expect(await redis.ttl(RedisKeys.gateway.sessionBuffer(app, session.sessionId))).toBeWithin(
+            attachedTtl - 2000,
+            attachedTtl + 1,
+        );
         // Too far behind: RESUME from 1 isn't possible anymore.
         expect(SessionStore.getReplay(await buffer(session.sessionId), 1, 5)).toBeNull();
     });
@@ -119,8 +129,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const session: GatewaySessionData = await identified("c1");
         await sessions.detach(app, session.sessionId, "c1");
 
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: null, events: null});
-        for (const key of [RedisKeys.gateway.session(app, session.sessionId), RedisKeys.gateway.sessionSeq(app, session.sessionId)]) {
+        const sessionKey: string = RedisKeys.gateway.session(app, session.sessionId);
+        expect(await redis.json(sessionKey)).toMatchObject({connectionId: null, events: null});
+        for (const key of [sessionKey, RedisKeys.gateway.sessionSeq(app, session.sessionId)]) {
             expect(await redis.ttl(key)).toBeWithin(118000, 120001);
         }
 
@@ -156,7 +167,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
         expect(await redis.exists(RedisKeys.gateway.connection(app, "c2"))).toBe(false);
-        expect(await redis.json(RedisKeys.gateway.session(app, resumable.sessionId))).toMatchObject({connectionId: null});
+        expect(await redis.json(RedisKeys.gateway.session(app, resumable.sessionId))).toMatchObject({
+            connectionId: null,
+        });
         expect(await redis.exists(RedisKeys.gateway.session(app, ended.sessionId))).toBe(false);
         expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([resumable.sessionId]);
     });
@@ -180,7 +193,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         ]);
 
         for (const session of [first, second]) {
-            expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: null});
+            expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({
+                connectionId: null,
+            });
         }
         expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
         expect(await redis.exists(RedisKeys.gateway.pendingConnection("c3"))).toBe(false);
@@ -198,7 +213,10 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         expect(attached?.buffer.map((payload: GatewayPayload): unknown => payload.d)).toEqual([{n: 1}, {n: 2}]);
         expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: "c2"});
         // Back to the TTL of an attached session, and c2 is identified.
-        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(attachedTtl - 2000, attachedTtl + 1);
+        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(
+            attachedTtl - 2000,
+            attachedTtl + 1,
+        );
         expect(await redis.exists(RedisKeys.gateway.connection(app, "c2"))).toBe(true);
         expect(await redis.exists(RedisKeys.gateway.pendingConnection("c2"))).toBe(false);
     });

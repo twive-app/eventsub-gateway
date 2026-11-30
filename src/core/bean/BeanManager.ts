@@ -102,6 +102,8 @@ interface HealthCheckDefinition {
 }
 
 type BeansMap = Map<string, object>;
+// The handlers of one table by key (e.g. opcode → @OpCode method).
+type HandlerTable = Map<string, HandlerDefinition>;
 type PostConstructorsMap = Map<string, PostConstructorDefinition>;
 
 /** Error of the bean container: missing bean, broken getter or invalid cron. */
@@ -112,7 +114,10 @@ class BeanError extends Error {
     }
 }
 
-/** The dependency injection container: bean registry, lifecycle, routes, crons, shutdown hooks, health checks, handler tables and events. */
+/**
+ * The dependency injection container: bean registry, lifecycle, routes, crons, shutdown hooks, health checks, handler
+ * tables and events.
+ */
 export class BeanManager {
     private static beansMap: BeansMap = new Map<string, object>();
     private static postConstructors: PostConstructorsMap = new Map<string, PostConstructorDefinition>();
@@ -120,7 +125,7 @@ export class BeanManager {
     private static crons: CronDefinition[] = [];
     private static shutdownHooks: ShutdownHookDefinition[] = [];
     private static healthChecks: HealthCheckDefinition[] = [];
-    private static handlerTables: Map<string, Map<string, HandlerDefinition>> = new Map<string, Map<string, HandlerDefinition>>();
+    private static handlerTables: Map<string, HandlerTable> = new Map<string, HandlerTable>();
     private static listeners: ListenerDefinition[] = [];
     private static scheduledJobs: (() => void)[] = [];
 
@@ -197,7 +202,10 @@ export class BeanManager {
     private static registerCrons(): void {
         for (const cronDef of this.crons) {
             const name: string = `${cronDef.classToken}.${cronDef.methodName}`;
-            const run: () => Promise<void> = this.guarded(name, cronDef.handler.bind(this.getBean<object>(cronDef.classToken)));
+            const run: () => Promise<void> = this.guarded(
+                name,
+                cronDef.handler.bind(this.getBean<object>(cronDef.classToken)),
+            );
 
             try {
                 const job: CronJob = new CronJob(cronDef.cronTime, {
@@ -246,7 +254,8 @@ export class BeanManager {
         const instance: object = this.getBean<object>(def.classToken);
         return {
             name: `${def.classToken}.${def.methodName}`,
-            call: (...args: unknown[]): unknown => (def.handler as (...values: unknown[]) => unknown).apply(instance, args),
+            call: (...args: unknown[]): unknown =>
+                (def.handler as (...values: unknown[]) => unknown).apply(instance, args),
             meta: def.meta as M,
         };
     }
@@ -262,7 +271,10 @@ export class BeanManager {
         this.listeners.push(def);
     }
 
-    /** Runs the listeners of an event in import order, awaited – a failing listener is logged and doesn't stop the others. */
+    /**
+     * Runs the listeners of an event in import order, awaited – a failing listener is logged and doesn't stop the
+     * others.
+     */
     public static async emit(event: string): Promise<void> {
         for (const def of this.listeners.filter((listener: ListenerDefinition): boolean => listener.event === event)) {
             try {

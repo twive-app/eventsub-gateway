@@ -16,6 +16,7 @@ import {
     GatewayProtocol,
     type GatewayBasePayload,
     type GatewayHelloData,
+    type GatewayPayload,
 } from "@gateway/GatewayProtocol.ts";
 import type {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
 import type {ConnectionRegistry, LocalConnection, SocketData} from "@gateway/connection/ConnectionRegistry.ts";
@@ -23,9 +24,15 @@ import type {ConnectionStore} from "@gateway/connection/ConnectionStore.ts";
 import type {SessionStore} from "@gateway/session/SessionStore.ts";
 
 // Close codes counted by their number – a client may close with any code, the rest is "other".
-const countedCloseCodes: Set<number> = new Set<number>([1000, 1001, 1005, 1006, 1011, 1012, ...Object.values(GatewayCloseCode)
-    .filter((code: string | number): code is number => typeof code === "number")],
-);
+const countedCloseCodes: Set<number> = new Set<number>([
+    1000,
+    1001,
+    1005,
+    1006,
+    1011,
+    1012,
+    ...Object.values(GatewayCloseCode).filter((code: string | number): code is number => typeof code === "number"),
+]);
 
 // Upgrade requests carry nobody; WebSocket messages are limited by GATEWAY_MAX_PAYLOAD_SIZE.
 const maxRequestBodySize: number = 1024;
@@ -94,7 +101,9 @@ export class GatewayServer {
                     idleTimeout: 0,
                     open: (socket: ServerWebSocket<SocketData>): void => this.handleConnection(socket),
                     message: (socket: ServerWebSocket<SocketData>, message: string | Buffer): void => {
-                        const connection: LocalConnection | undefined = this.connectionRegistry.get(socket.data.connectionId);
+                        const connection: LocalConnection | undefined = this.connectionRegistry.get(
+                            socket.data.connectionId,
+                        );
                         if (!connection) return;
 
                         this.handleMessage(connection, String(message)).catch((error: unknown): void => {
@@ -106,7 +115,9 @@ export class GatewayServer {
                         });
                     },
                     close: (socket: ServerWebSocket<SocketData>, code: number): void => {
-                        if (socket.data.rejection === null) this.connectionLimitManager.release(socket.data.remoteAddress);
+                        if (socket.data.rejection === null) this.connectionLimitManager.release(
+                            socket.data.remoteAddress,
+                        );
                         this.closeWaiters.get(socket.data.connectionId)?.();
                         this.handleClose(socket.data.connectionId, code).catch((error: unknown): void => {
                             this.logger.warnThrottled("CONNECTION", "Could not clean up a closed connection", {
@@ -194,9 +205,10 @@ export class GatewayServer {
         });
 
         this.connectionStore.createPending(connectionId, remoteAddress).then((): void => {
-            this.connectionRegistry.send(connection, GatewayProtocol.createPayload<GatewayHelloData>(GatewayOpCode.Hello, {
+            const hello: GatewayPayload<GatewayHelloData> = GatewayProtocol.createPayload(GatewayOpCode.Hello, {
                 heartbeatInterval: this.configManager.get().gateway.heartbeatInterval,
-            }));
+            });
+            this.connectionRegistry.send(connection, hello);
         }).catch((error: unknown): void => {
             this.logger.warnThrottled("CONNECTION", "Could not register a new connection", {
                 id: connectionId,

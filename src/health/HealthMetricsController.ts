@@ -42,7 +42,8 @@ export class HealthMetricsController {
     private gauges(health: HealthCheck): MetricFamily[] {
         const {checks, gateway, uptime, version}: HealthCheck["status"] = health.status;
         const redisLatency: unknown = checks.redis?.latencyMs;
-        const optional: (value: number | null) => {value: number}[] = (value: number | null): {value: number}[] => value === null ? [] : [{value}];
+        const optional: (value: number | null) => {value: number}[] = (value: number | null): {value: number}[] =>
+            value === null ? [] : [{value}];
 
         return [
             this.metricsRegistry.gauge("info", "Version of the gateway", [{

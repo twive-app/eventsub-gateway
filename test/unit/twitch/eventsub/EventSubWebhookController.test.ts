@@ -38,7 +38,9 @@ function webhook(delivery: Delivery = {}): BunRequest {
         "Twitch-Eventsub-Message-Type": delivery.type ?? "notification",
         ...delivery.headers,
     };
-    const defined: Record<string, string> = Object.fromEntries(Object.entries(headers).filter((entry: [string, string | undefined]): boolean => entry[1] !== undefined)) as Record<string, string>;
+    const defined: Record<string, string> = Object.fromEntries(
+        Object.entries(headers).filter((entry: [string, string | undefined]): boolean => entry[1] !== undefined),
+    ) as Record<string, string>;
 
     return new Request(delivery.url ?? `${testCallbackUrl}?client_id=${clientId}`, {method: "POST", headers: defined, body}) as BunRequest;
 }

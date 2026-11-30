@@ -45,6 +45,8 @@ export class LoggerMockup {
 
     /** The messages of one level, in order. */
     public messages(level: string): string[] {
-        return this.entries.filter((entry: LogEntry): boolean => entry.level === level).map((entry: LogEntry): string => entry.message);
+        return this.entries.filter((entry: LogEntry): boolean => entry.level === level).map((entry: LogEntry): string =>
+            entry.message,
+        );
     }
 }

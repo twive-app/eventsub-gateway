@@ -36,7 +36,10 @@ export interface SubscribeOutcome {
     failed: RESTPostEventSubSubscriptionRequestBody[];
 }
 
-/** Creates, deletes and lists EventSub subscriptions at Twitch – what Twitch refuses reaches the sessions as SUBSCRIPTION_FAILED. */
+/**
+ * Creates, deletes and lists EventSub subscriptions at Twitch – what Twitch refuses reaches the sessions as
+ * SUBSCRIPTION_FAILED.
+ */
 @Bean()
 export class EventSubSubscriptionManager {
     @Autowired()
@@ -55,12 +58,20 @@ export class EventSubSubscriptionManager {
     private metricsRegistry!: MetricsRegistry;
 
     /** Creates subscriptions, 409 counts as success; false if any failed (each one is sent as SUBSCRIPTION_FAILED). */
-    public async subscribe(subs: RESTPostEventSubSubscriptionRequestBody[], accessToken: string, clientId: string): Promise<boolean> {
+    public async subscribe(
+        subs: RESTPostEventSubSubscriptionRequestBody[],
+        accessToken: string,
+        clientId: string,
+    ): Promise<boolean> {
         return (await this.createSubscriptions(subs, accessToken, clientId)).failed.length === 0;
     }
 
     /** Creates the subscriptions one by one – what Twitch refused is sent as SUBSCRIPTION_FAILED, the rest goes on. */
-    public async createSubscriptions(subs: RESTPostEventSubSubscriptionRequestBody[], accessToken: string, clientId: string): Promise<SubscribeOutcome> {
+    public async createSubscriptions(
+        subs: RESTPostEventSubSubscriptionRequestBody[],
+        accessToken: string,
+        clientId: string,
+    ): Promise<SubscribeOutcome> {
         const outcome: SubscribeOutcome = {subscribed: [], failed: []};
         const created: string[] = [];
 
@@ -102,13 +113,18 @@ export class EventSubSubscriptionManager {
                     condition:
                     sub.condition,
                 }, error);
-                this.sessionDispatcher.dispatch(clientId, GatewayDispatchEvent.SubscriptionFailed, this.describeFailure(sub, error));
+                this.sessionDispatcher.dispatch(
+                    clientId,
+                    GatewayDispatchEvent.SubscriptionFailed,
+                    this.describeFailure(sub, error),
+                );
             }
         }
 
         if (created.length > 0) this.metricsRegistry.increment("subscriptions_created", "EventSub subscriptions the gateway created", undefined, created.length);
 
-        // One line per user instead of one per subscription – the types only while they fit (all of them with LOG_DEBUG).
+        // One line per user instead of one per subscription – the types only while they fit (all of them with
+        // LOG_DEBUG).
         if (created.length > 0) {
             const user: string | null = subs[0] ? EventSubSubscriptionHelper.getConditionUserId(subs[0]) : null;
             this.logger.success("EVENTSUB", "Subscribed", {
@@ -148,7 +164,11 @@ export class EventSubSubscriptionManager {
     }
 
     /** Active subscriptions of the app matching the filter; null if Twitch fails. */
-    public async getSubscriptions(accessToken: string, clientId: string, filter: TwitchSubscriptionFilter = {}): Promise<EventSubSubscription[] | null> {
+    public async getSubscriptions(
+        accessToken: string,
+        clientId: string,
+        filter: TwitchSubscriptionFilter = {},
+    ): Promise<EventSubSubscription[] | null> {
         let subscriptions: EventSubSubscription[];
         try {
             subscriptions = await this.twitchClient.getSubscriptions({accessToken, clientId}, filter);

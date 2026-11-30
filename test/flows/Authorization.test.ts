@@ -163,14 +163,17 @@ describe("the bot changes", (): void => {
 describe("restoring many users on a new conduit", (): void => {
     test("one subscription list and one scope request per 10 users – not two requests per user", async (): Promise<void> => {
         for (let user: number = 1; user <= 25; user++) await gateway.twitch.authorize(clientId, String(user), []);
-        await gateway.waitFor(async (): Promise<boolean> => (await gateway.appStore.getAuthorizedUsers(clientId)).length === 25);
+        await gateway.waitFor(async (): Promise<boolean> =>
+            (await gateway.appStore.getAuthorizedUsers(clientId)).length === 25,
+        );
 
         gateway.twitch.deleteConduitExternally(gateway.twitch.conduitsOf(clientId)[0].id);
         const before: number = gateway.twitch.count("GET /authorization/users");
         const listsBefore: number = gateway.twitch.count("GET /eventsub/subscriptions");
         await gateway.identify(clientId, secret, bot);
 
-        // 25 users → 3 batches; the subscriptions are listed once. (The bot authorized before the gateway knew the app –
+        // 25 users → 3 batches; the subscriptions are listed once. (The bot authorized before the gateway knew the app
+        // –
         // its grant went nowhere, so it isn't among them.)
         expect(gateway.twitch.count("GET /authorization/users") - before).toBe(3);
         expect(gateway.twitch.count("GET /eventsub/subscriptions") - listsBefore).toBe(1);

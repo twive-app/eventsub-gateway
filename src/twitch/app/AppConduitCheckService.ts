@@ -70,7 +70,9 @@ export class AppConduitCheckService {
             return;
         }
 
-        if (!app.hasAuthorizationSubscriptions && await this.appSetupService.restoreAuthorizationSubscriptions(clientId, conduitId, accessToken)) {
+        if (!app.hasAuthorizationSubscriptions
+            && await this.appSetupService.restoreAuthorizationSubscriptions(clientId, conduitId, accessToken)
+        ) {
             this.logger.success("EVENTSUB", "Authorization subscriptions created again", {
                 app: clientId,
             });

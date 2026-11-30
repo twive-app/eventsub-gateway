@@ -17,7 +17,13 @@ interface AppSetupResult {
     restoredOnNewConduit: boolean;
 }
 
-/** Sets up an application – conduit, authorization subscriptions, user subscriptions – on IDENTIFY and for a repair, one at a time per app. */
+/** A running setup – null if it failed. */
+type SetupRun = Promise<AppSetupResult | null>;
+
+/**
+ * Sets up an application – conduit, authorization subscriptions, user subscriptions – on IDENTIFY and for a repair, one
+ * at a time per app.
+ */
 @Bean()
 export class AppSetupService {
     @Autowired()
@@ -42,10 +48,15 @@ export class AppSetupService {
     private logger!: Logger;
 
     // One setup per app at a time – parallel IDENTIFY`s of the same app and the repairs of the conduit check share it.
-    private readonly setupLocks: Map<string, Promise<AppSetupResult | null>> = new Map<string, Promise<AppSetupResult | null>>();
+    private readonly setupLocks: Map<string, SetupRun> = new Map<string, SetupRun>();
 
-    /** subscriptionTypes of IDENTIFY: undefined keeps the stored ones, null allows every type – true if they changed. */
-    public async updateSubscriptionTypes(clientId: string, subscriptionTypes: string[] | null | undefined): Promise<boolean> {
+    /**
+     * subscriptionTypes of IDENTIFY: undefined keeps the stored ones, null allows every type – true if they changed.
+     */
+    public async updateSubscriptionTypes(
+        clientId: string,
+        subscriptionTypes: string[] | null | undefined,
+    ): Promise<boolean> {
         if (subscriptionTypes === undefined) return false;
 
         const app: App = await this.appStore.findOrCreate(clientId);
@@ -60,8 +71,16 @@ export class AppSetupService {
         return true;
     }
 
-    /** Runs (or joins) the setup of an app, then reconciles the subscriptions if the bot or the subscription types changed. */
-    public async setupApplication(clientId: string, credentials: ClientCredentials, botUser: BotUserUpdate, subscriptionTypesChanged: boolean = false): Promise<App | null> {
+    /**
+     * Runs (or joins) the setup of an app, then reconciles the subscriptions if the bot or the subscription types
+     * changed.
+     */
+    public async setupApplication(
+        clientId: string,
+        credentials: ClientCredentials,
+        botUser: BotUserUpdate,
+        subscriptionTypesChanged: boolean = false,
+    ): Promise<App | null> {
         // Before the setup: an inactivity check running right now must not remove the conduit anymore.
         await this.appStore.markActive(clientId);
 
@@ -83,7 +102,7 @@ export class AppSetupService {
      * repaired – an IDENTIFY set up a new one meanwhile, the inactivity cleanup removed it, or Twitch failed.
      */
     public async repairConduit(clientId: string, conduitId: string, accessToken: string): Promise<App | null> {
-        const result: AppSetupResult | null = await this.shareSetup(clientId, async (): Promise<AppSetupResult | null> => {
+        const result: AppSetupResult | null = await this.shareSetup(clientId, async (): SetupRun => {
             if ((await this.appStore.find(clientId))?.conduitId !== conduitId) return null;
             return await this.runSetup(clientId, accessToken);
         });
@@ -95,8 +114,12 @@ export class AppSetupService {
      * clients stay connected. Only these two: the users that authorized meanwhile are unknown, no restore finds them.
      * False if nothing was created (the conduit changed meanwhile, they exist again, or Twitch failed).
      */
-    public async restoreAuthorizationSubscriptions(clientId: string, conduitId: string, accessToken: string): Promise<boolean> {
-        const result: AppSetupResult | null = await this.shareSetup(clientId, async (): Promise<AppSetupResult | null> => {
+    public async restoreAuthorizationSubscriptions(
+        clientId: string,
+        conduitId: string,
+        accessToken: string,
+    ): Promise<boolean> {
+        const result: AppSetupResult | null = await this.shareSetup(clientId, async (): SetupRun => {
             const app: App | null = await this.appStore.find(clientId);
             if (!app || app.conduitId !== conduitId || app.hasAuthorizationSubscriptions) return null;
 
@@ -110,8 +133,11 @@ export class AppSetupService {
     }
 
     /** Runs the setup of an app, or joins the one running for it. */
-    private async shareSetup(clientId: string, setup: () => Promise<AppSetupResult | null>): Promise<AppSetupResult | null> {
-        let running: Promise<AppSetupResult | null> | undefined = this.setupLocks.get(clientId);
+    private async shareSetup(
+        clientId: string,
+        setup: () => SetupRun,
+    ): SetupRun {
+        let running: SetupRun | undefined = this.setupLocks.get(clientId);
         if (!running) {
             running = setup().finally((): void => {
                 this.setupLocks.delete(clientId);
@@ -131,13 +157,21 @@ export class AppSetupService {
         const result: AppSetupResult | null = await this.setUpConduit(app, conduit, accessToken);
         // Only after their users were taken over – a failed setup keeps them for the next IDENTIFY.
         if (result && conduit.orphanedConduitIds.length > 0) {
-            await this.eventSubConduitManager.removeOrphanedConduits(result.app, accessToken, conduit.orphanedConduitIds);
+            await this.eventSubConduitManager.removeOrphanedConduits(
+                result.app,
+                accessToken,
+                conduit.orphanedConduitIds,
+            );
         }
         return result;
     }
 
     /** The authorization subscriptions and every user on the conduit – skipped if it was set up before. */
-    private async setUpConduit(current: App, conduit: EventSubConduitResult, accessToken: string): Promise<AppSetupResult | null> {
+    private async setUpConduit(
+        current: App,
+        conduit: EventSubConduitResult,
+        accessToken: string,
+    ): Promise<AppSetupResult | null> {
         const clientId: string = current.clientId;
         let app: App = current;
 
@@ -149,7 +183,8 @@ export class AppSetupService {
             });
             if (!updated) return null;
             app = updated;
-        // Everything was set up before – nothing to do on a normal IDENTIFY (unless leftover conduits have users to take over).
+        // Everything was set up before – nothing to do on a normal IDENTIFY (unless leftover conduits have users to
+        // take over).
         } else if (app.hasAuthorizationSubscriptions && conduit.orphanedConduitIds.length === 0) {
             return {
                 app,
@@ -161,7 +196,11 @@ export class AppSetupService {
         if (!updated) return null;
         app = updated;
 
-        const restored: RestoredUsers = await this.eventSubUserSubscriptionManager.restoreUserSubscriptions(app, accessToken, conduit.orphanedConduitIds);
+        const restored: RestoredUsers = await this.eventSubUserSubscriptionManager.restoreUserSubscriptions(
+            app,
+            accessToken,
+            conduit.orphanedConduitIds,
+        );
         await this.eventSubPublicSubscriptionManager.restorePublicSubscriptions(app, accessToken, restored);
 
         return {
@@ -170,9 +209,19 @@ export class AppSetupService {
         };
     }
 
-    /** user.authorization.grant and .revoke on the conduit, then the flag – null if Twitch failed (the next setup tries again). */
-    private async createAuthorizationSubscriptions(app: App, conduitId: string, accessToken: string): Promise<App | null> {
-        const subscriptions: RESTPostEventSubSubscriptionRequestBody[] = this.eventSubScopeService.appSubscriptions(app.clientId, EventSubSubscriptionHelper.conduitTransport(conduitId));
+    /**
+     * user.authorization.grant and .revoke on the conduit, then the flag – null if Twitch failed (the next setup tries
+     * again).
+     */
+    private async createAuthorizationSubscriptions(
+        app: App,
+        conduitId: string,
+        accessToken: string,
+    ): Promise<App | null> {
+        const subscriptions: RESTPostEventSubSubscriptionRequestBody[] = this.eventSubScopeService.appSubscriptions(
+            app.clientId,
+            EventSubSubscriptionHelper.conduitTransport(conduitId),
+        );
         if (!await this.eventSubSubscriptionManager.subscribe(subscriptions, accessToken, app.clientId)) return null;
 
         return await this.appStore.update(app.clientId, {

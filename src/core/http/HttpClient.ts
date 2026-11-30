@@ -78,7 +78,13 @@ export class HttpClient {
     }
 
     /** Sends the request; a non-2xx status throws HttpError. */
-    private async request<T>(method: HttpMethod, url: string, data?: object, headers?: Headers, schema?: ZodType<T>): Promise<T> {
+    private async request<T>(
+        method: HttpMethod,
+        url: string,
+        data?: object,
+        headers?: Headers,
+        schema?: ZodType<T>,
+    ): Promise<T> {
         const requestHeaders: Headers = {
             "Content-Type": "application/json",
             ...headers,

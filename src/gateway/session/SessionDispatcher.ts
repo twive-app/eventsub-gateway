@@ -36,7 +36,13 @@ export class SessionDispatcher {
                 // A detached session (waiting for RESUME) gets the event from the replay buffer later.
                 if (!connection) continue;
 
-                this.deliver(connection, appClientId, target.sessionId, target.sequence, GatewayProtocol.serializeDispatch(eventName, dataJson, target.sequence));
+                this.deliver(
+                    connection,
+                    appClientId,
+                    target.sessionId,
+                    target.sequence,
+                    GatewayProtocol.serializeDispatch(eventName, dataJson, target.sequence),
+                );
                 live++;
             }
 
@@ -67,7 +73,12 @@ export class SessionDispatcher {
             const latest: number | null = await this.sessionStore.getSequence(clientId, sessionId);
             if (latest === null || latest <= connection.sequence || connection.sessionId !== sessionId) return;
 
-            const missed: GatewayPayload[] = await this.sessionStore.getBuffered(clientId, sessionId, connection.sequence, latest + 1);
+            const missed: GatewayPayload[] = await this.sessionStore.getBuffered(
+                clientId,
+                sessionId,
+                connection.sequence,
+                latest + 1,
+            );
             if (connection.sessionId !== sessionId) return;
             for (const buffered of missed) this.sendSequenced(connection, buffered.s ?? 0, buffered);
         }).catch((error: unknown): void => {
@@ -81,14 +92,23 @@ export class SessionDispatcher {
     }
 
     /** Sends one frame to a connection, queued per connection so sequenced events never overtake each other. */
-    private deliver(connection: LocalConnection, clientId: string, sessionId: string, sequence: number | null, frame: string): void {
+    private deliver(
+        connection: LocalConnection,
+        clientId: string,
+        sessionId: string,
+        sequence: number | null,
+        frame: string,
+    ): void {
         if (sequence === null) {
             if (connection.sessionId === sessionId) this.connectionRegistry.send(connection, frame);
             return;
         }
 
         // The usual case – the next number and nothing queued: send right away, without a promise per event.
-        if (connection.pendingDeliveries === 0 && connection.sessionId === sessionId && sequence === connection.sequence + 1) {
+        if (connection.pendingDeliveries === 0
+            && connection.sessionId === sessionId
+            && sequence === connection.sequence + 1
+        ) {
             this.sendSequenced(connection, sequence, frame);
             return;
         }
@@ -100,7 +120,12 @@ export class SessionDispatcher {
 
             // A gap: an event was dispatched while a RESUME attached the session – fill it from the buffer first.
             if (sequence > connection.sequence + 1) {
-                const missed: GatewayPayload[] = await this.sessionStore.getBuffered(clientId, sessionId, connection.sequence, sequence);
+                const missed: GatewayPayload[] = await this.sessionStore.getBuffered(
+                    clientId,
+                    sessionId,
+                    connection.sequence,
+                    sequence,
+                );
                 if (connection.sessionId !== sessionId) return;
                 for (const buffered of missed) this.sendSequenced(connection, buffered.s ?? 0, buffered);
             }
@@ -118,6 +143,8 @@ export class SessionDispatcher {
 
     /** Sends a sequenced frame if it is newer than the last one, and remembers it's number. */
     private sendSequenced(connection: LocalConnection, sequence: number, frame: GatewayPayload | string): void {
-        if (sequence > connection.sequence && this.connectionRegistry.send(connection, frame)) connection.sequence = sequence;
+        if (sequence > connection.sequence
+            && this.connectionRegistry.send(connection, frame)
+        ) connection.sequence = sequence;
     }
 }

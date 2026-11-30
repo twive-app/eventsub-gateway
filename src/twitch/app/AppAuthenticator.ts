@@ -125,7 +125,9 @@ export class AppAuthenticator {
         return AppAuthenticator.valid(cached);
     }
 
-    /** The stored app access token for background work (grant events), or null if it expired – logged, the work is lost. */
+    /**
+     * The stored app access token for background work (grant events), or null if it expired – logged, the work is lost.
+     */
     public async getAppAccessToken(clientId: string): Promise<string | null> {
         let accessToken: string | null;
         try {
@@ -143,7 +145,10 @@ export class AppAuthenticator {
         return accessToken;
     }
 
-    /** The stored app access token if it is still valid, without logging – for regular checks that skip an app without one. */
+    /**
+     * The stored app access token if it is still valid, without logging – for regular checks that skip an app without
+     * one.
+     */
     public async findAppAccessToken(clientId: string): Promise<string | null> {
         const stored: AppToken | null = await this.appStore.getToken(clientId);
         return stored && stored.expiresAt > Date.now() ? stored.accessToken : null;

@@ -82,7 +82,9 @@ describe("Logger with LOG_FORMAT=json", (): void => {
 
         const lines: string[] = printed();
         expect(lines).toHaveLength(2);
-        const [warn, error]: Record<string, unknown>[] = lines.map((line: string): Record<string, unknown> => JSON.parse(line) as Record<string, unknown>);
+        const [warn, error]: Record<string, unknown>[] = lines.map((line: string): Record<string, unknown> =>
+            JSON.parse(line) as Record<string, unknown>,
+        );
 
         expect(warn).toEqual({time: new Date(2026, 10, 16, 19, 20, 1).toISOString(), level: "warn", module: "AUTH", message: "Rejected\nfake", fields: {app: "abc", token: "***REDACTED***"}});
         expect(error.error).toEqual({code: "CONDUIT_FAILED", message: "nope"});
@@ -97,9 +99,12 @@ describe("Logger before the configuration loaded", (): void => {
         let loaded: boolean = false;
         provideBean("configManager", {isLoaded: (): boolean => loaded, get: (): ConfigValues => config.get()});
         provideBean("errorReporter", new ErrorReporter());
-        return {logger: new Logger(), load: (): void => {
-            loaded = true;
-        }};
+        return {
+            logger: new Logger(),
+            load: (): void => {
+                loaded = true;
+            },
+        };
     }
 
     test("lines wait for the format – with json the banner is left out", (): void => {

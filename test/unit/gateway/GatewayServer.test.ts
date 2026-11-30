@@ -30,7 +30,9 @@ async function connect(query: string = "?v=1"): Promise<TestClient> {
     socket.addEventListener("message", (event: MessageEvent): void => {
         frames.push(JSON.parse(String(event.data)) as GatewayPayload);
     });
-    const closed: Promise<{code: number; reason: string}> = new Promise<{code: number; reason: string}>((resolve: (value: {code: number; reason: string}) => void): void => {
+    const closed: Promise<{code: number; reason: string}> = new Promise<{code: number; reason: string}>((
+        resolve: (value: {code: number; reason: string}) => void,
+    ): void => {
         socket.addEventListener("close", (event: CloseEvent): void => resolve({code: event.code, reason: event.reason}));
     });
     await new Promise<void>((resolve: () => void): void => {
@@ -81,7 +83,12 @@ afterEach(async (): Promise<void> => {
 describe("GatewayServer", (): void => {
     test("HELLO right after connecting, HEARTBEAT_ACK for every HEARTBEAT", async (): Promise<void> => {
         const client: TestClient = await connect();
-        expect((await framesOf(client, 1))[0]).toEqual({op: GatewayOpCode.Hello, d: {heartbeatInterval: 41250}, s: null, t: null});
+        expect((await framesOf(client, 1))[0]).toEqual({
+            op: GatewayOpCode.Hello,
+            d: {heartbeatInterval: 41250},
+            s: null,
+            t: null,
+        });
 
         client.socket.send(JSON.stringify({op: GatewayOpCode.Heartbeat, d: null}));
         expect((await framesOf(client, 2))[1].op).toBe(GatewayOpCode.HeartbeatAck);

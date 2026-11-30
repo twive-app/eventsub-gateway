@@ -27,7 +27,9 @@ export interface PublicSubscriptionRequest {
 }
 
 /** The checked request, or why it was rejected. */
-export type PublicSubscriptionCheck = {valid: true; subscription: PublicSubscriptionRequest} | {valid: false; message: string};
+export type PublicSubscriptionCheck =
+    | {valid: true; subscription: PublicSubscriptionRequest}
+    | {valid: false; message: string};
 
 /** Maps granted scopes to EventSub subscriptions (incl. bot chat subscriptions) without duplicates. */
 @Bean()
@@ -59,7 +61,9 @@ export class EventSubScopeService {
 
             for (const template of rule.subscriptions) {
                 // Two scopes may unlock the same type – create it only once.
-                if (subs.some((sub: RESTPostEventSubSubscriptionRequestBody): boolean => sub.type === template.type)) continue;
+                if (subs.some((sub: RESTPostEventSubSubscriptionRequestBody): boolean =>
+                    sub.type === template.type,
+                )) continue;
                 subs.push(this.toSubscription(template, userId, botUserId, transport));
             }
         }
@@ -76,7 +80,9 @@ export class EventSubScopeService {
         return this.filterExisting(subs, existingSubs);
     }
 
-    /** Checks a request body for POST/DELETE /twitch/subscriptions: a public type, its version and an exact condition. */
+    /**
+     * Checks a request body for POST/DELETE /twitch/subscriptions: a public type, its version and an exact condition.
+     */
     public checkPublicSubscription(body: unknown): PublicSubscriptionCheck {
         if (typeof body !== "object" || body === null) return {
             valid: false,
@@ -140,10 +146,15 @@ export class EventSubScopeService {
         };
     }
 
-    /** Whether the gateway itself creates this type for authorized users (e.g. stream.online) – what subscriptionTypes may list. */
+    /**
+     * Whether the gateway itself creates this type for authorized users (e.g. stream.online) – what subscriptionTypes
+     * may list.
+     */
     public isCreatedForAuthorizedUsers(type: string): boolean {
         return type === EventSubSubscriptionType.ChannelModerate
-            || EventSubScopeRules.alwaysSubscribed.some((template: SubscriptionTemplate): boolean => template.type === type)
+            || EventSubScopeRules.alwaysSubscribed.some((template: SubscriptionTemplate): boolean =>
+                template.type === type,
+            )
             || EventSubScopeRules.scopeRules.some((rule: ScopeRule): boolean => rule.subscriptions.some(
                 (template: SubscriptionTemplate): boolean => template.type === type),
             );
@@ -176,7 +187,10 @@ export class EventSubScopeService {
     }
 
     /** The app-wide subscriptions: user.authorization.grant and .revoke for this client id. */
-    public appSubscriptions(clientId: string, transport: EventSubConduitTransport): RESTPostEventSubSubscriptionRequestBody[] {
+    public appSubscriptions(
+        clientId: string,
+        transport: EventSubConduitTransport,
+    ): RESTPostEventSubSubscriptionRequestBody[] {
         return [{
             type: EventSubSubscriptionType.UserAuthorizationGrant,
             version: "1",
@@ -213,7 +227,10 @@ export class EventSubScopeService {
         const granted: (...options: AccessTokenScopes[]) => boolean = (...options: AccessTokenScopes[]): boolean =>
             options.some((scope: AccessTokenScopes): boolean => scopes.includes(scope));
 
-        const v1: boolean = granted(AccessTokenScopes.ModeratorReadBlockedTerms, AccessTokenScopes.ModeratorManageBlockedTerms)
+        const v1: boolean = granted(
+            AccessTokenScopes.ModeratorReadBlockedTerms,
+            AccessTokenScopes.ModeratorManageBlockedTerms,
+        )
             && granted(AccessTokenScopes.ModeratorReadChatSettings, AccessTokenScopes.ModeratorManageChatSettings)
             && granted(AccessTokenScopes.ModeratorReadUnbanRequests, AccessTokenScopes.ModeratorManageUnbanRequests)
             && granted(AccessTokenScopes.ModeratorReadBannedUsers, AccessTokenScopes.ModeratorManageBannedUsers)
@@ -226,7 +243,12 @@ export class EventSubScopeService {
     }
 
     /** A subscription body from a template, with user or bot id filled in. */
-    private toSubscription(template: SubscriptionTemplate, userId: string, botUserId: string | null, transport: EventSubConduitTransport): RESTPostEventSubSubscriptionRequestBody {
+    private toSubscription(
+        template: SubscriptionTemplate,
+        userId: string,
+        botUserId: string | null,
+        transport: EventSubConduitTransport,
+    ): RESTPostEventSubSubscriptionRequestBody {
         const condition: Record<string, string> = {};
         for (const [field, source] of Object.entries(template.condition)) {
             condition[field] = source === "bot" ? botUserId as string : userId;

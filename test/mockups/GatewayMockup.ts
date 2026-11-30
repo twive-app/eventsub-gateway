@@ -58,7 +58,8 @@ export class GatewayMockup {
     public readonly appCleanupService: AppCleanupService = new AppCleanupService();
     public readonly subscriptionManager: EventSubSubscriptionManager = new EventSubSubscriptionManager();
     public readonly userSubscriptionManager: EventSubUserSubscriptionManager = new EventSubUserSubscriptionManager();
-    public readonly publicSubscriptionManager: EventSubPublicSubscriptionManager = new EventSubPublicSubscriptionManager();
+    public readonly publicSubscriptionManager: EventSubPublicSubscriptionManager =
+        new EventSubPublicSubscriptionManager();
     public readonly limitService: EventSubLimitService = new EventSubLimitService();
     public readonly webhookController: EventSubWebhookController = new EventSubWebhookController();
     public readonly subscriptionController: EventSubSubscriptionController = new EventSubSubscriptionController();
@@ -102,16 +103,29 @@ export class GatewayMockup {
         // Every bean resolves its @Autowired fields on first access – so all of them are registered before any use.
         for (const [token, bean] of Object.entries(beans)) provideBean(token, bean);
 
-        this.twitch.deliverTo((request: Request): Promise<Response> => this.webhookController.handleCallback(request as BunRequest));
+        this.twitch.deliverTo((request: Request): Promise<Response> =>
+            this.webhookController.handleCallback(request as BunRequest),
+        );
         this.fetchSpy = spyOn(globalThis, "fetch").mockImplementation(this.twitch.fetch as typeof fetch);
     }
 
-    /** The Twitch part of an IDENTIFY: check the credentials, store the bot user and subscription types, set up the app. */
-    public async identify(clientId: string, clientSecret: string, botUserId?: string | null, subscriptionTypes?: string[] | null): Promise<App | null> {
+    /**
+     * The Twitch part of an IDENTIFY: check the credentials, store the bot user and subscription types, set up the app.
+     */
+    public async identify(
+        clientId: string,
+        clientSecret: string,
+        botUserId?: string | null,
+        subscriptionTypes?: string[] | null,
+    ): Promise<App | null> {
         const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(clientId, clientSecret);
         if (result.status !== "valid") throw new Error(`IDENTIFY failed: ${result.status}`);
 
-        const botUser: BotUserUpdate | null = await this.appBotUserService.updateBotUser(clientId, botUserId, result.credentials.accessToken);
+        const botUser: BotUserUpdate | null = await this.appBotUserService.updateBotUser(
+            clientId,
+            botUserId,
+            result.credentials.accessToken,
+        );
         if (!botUser) throw new Error("IDENTIFY failed: unknown botUserId");
         const typesChanged: boolean = await this.appSetupService.updateSubscriptionTypes(clientId, subscriptionTypes);
         return await this.appSetupService.setupApplication(clientId, result.credentials, botUser, typesChanged);
@@ -119,7 +133,9 @@ export class GatewayMockup {
 
     /** Events dispatched to an app, by name. */
     public events(app: string, event?: string): Dispatched[] {
-        return this.dispatched.filter((entry: Dispatched): boolean => entry.app === app && (!event || entry.event === event));
+        return this.dispatched.filter((entry: Dispatched): boolean =>
+            entry.app === app && (!event || entry.event === event),
+        );
     }
 
     /** Waits until the background work after a webhook (grant, revoke, reconcile) reached a state. */

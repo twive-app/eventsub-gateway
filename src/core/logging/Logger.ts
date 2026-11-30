@@ -37,6 +37,12 @@ interface LogLine {
     at: Date;
 }
 
+/** A throttled message: until when further lines are suppressed, and how many were. */
+interface ThrottleState {
+    until: number;
+    suppressed: number;
+}
+
 /** What the Logger prints: the startup banner, an empty line or a line. */
 interface LogEntry {
     banner?: true;
@@ -70,7 +76,9 @@ const levelStyles: Record<LogLevel, {label: string; color: ChalkInstance}> = {
 const levelWidth: number = 7;
 const moduleWidth: number = 10;
 const moduleColors: Map<string, ChalkInstance> = new Map<string, ChalkInstance>(
-    Object.entries(LogModule).map(([name, color]: [string, string]): [string, ChalkInstance] => [name, chalk.hex(color)]),
+    Object.entries(LogModule).map(([name, color]: [string, string]): [string, ChalkInstance] =>
+        [name, chalk.hex(color)],
+    ),
 );
 const maxFieldLength: number = 120;
 const throttleIntervalMs: number = 30000;
@@ -116,7 +124,7 @@ export class Logger {
     // Lines before the configuration loaded (banner, "Starting") – printed once the format is known.
     private readonly early: LogEntry[] = [];
     // Per module + message: until when further lines are suppressed, and how many were.
-    private readonly throttled: Map<string, {until: number; suppressed: number}> = new Map<string, {until: number; suppressed: number}>();
+    private readonly throttled: Map<string, ThrottleState> = new Map<string, ThrottleState>();
 
     /** The ASCII art banner on startup, followed by "powered by twive.app" – only in the pretty format. */
     public header(): void {
@@ -157,8 +165,16 @@ export class Logger {
         this.write("error", logModule, message, fields, error);
     }
 
-    /** A warning that can repeat for every request or event: at most once per 30 s, with the number suppressed meanwhile. */
-    public warnThrottled(logModule: keyof typeof LogModule, message: string, fields?: LogFields, error?: unknown): void {
+    /**
+     * A warning that can repeat for every request or event: at most once per 30 s, with the number suppressed
+     * meanwhile.
+     */
+    public warnThrottled(
+        logModule: keyof typeof LogModule,
+        message: string,
+        fields?: LogFields,
+        error?: unknown,
+    ): void {
         const key: string = `${logModule}:${message}`;
         const now: number = Date.now();
         const state: {
@@ -183,7 +199,8 @@ export class Logger {
 
     /** Whether debug lines are written – lets hot paths skip building a message nobody sees. */
     public isDebugEnabled(): boolean {
-        // Before the configuration loaded (or when it is invalid) there is no LOG_DEBUG – the error must still be printed.
+        // Before the configuration loaded (or when it is invalid) there is no LOG_DEBUG – the error must still be
+        // printed.
         if (this.debugEnabled === null && !this.configManager.isLoaded()) return false;
 
         this.debugEnabled ??= this.configManager.get().logging.debug;
@@ -191,7 +208,13 @@ export class Logger {
     }
 
     /** A log line – printed right away, or once the configuration says in which format. */
-    private write(level: LogLevel, logModule: keyof typeof LogModule, message: string, fields?: LogFields, error?: unknown): void {
+    private write(
+        level: LogLevel,
+        logModule: keyof typeof LogModule,
+        message: string,
+        fields?: LogFields,
+        error?: unknown,
+    ): void {
         this.output({
             line: {
                 level,
@@ -307,7 +330,9 @@ export class Logger {
         return parts.join(" ");
     }
 
-    /** A field value: plain if it has no spaces, otherwise quoted; lists comma-separated – control characters escaped. */
+    /**
+     * A field value: plain if it has no spaces, otherwise quoted; lists comma-separated – control characters escaped.
+     */
     private formatValue(value: unknown): string {
         let text: string;
         if (typeof value === "string") {

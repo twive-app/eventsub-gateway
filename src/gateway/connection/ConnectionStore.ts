@@ -123,7 +123,12 @@ export class ConnectionStore {
     }
 
     /** Adds the switch pending → identified to a transaction (when a session is created or attached). */
-    public addPromotion(multi: RedisClientTransaction, pending: PendingConnection, clientId: string, sessionId: string): void {
+    public addPromotion(
+        multi: RedisClientTransaction,
+        pending: PendingConnection,
+        clientId: string,
+        sessionId: string,
+    ): void {
         const connection: GatewayConnectionData = {
             connectionId: pending.connectionId,
             sessionId,

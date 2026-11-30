@@ -62,7 +62,10 @@ interface AuthenticatedApp {
     accessToken: string;
 }
 
-/** /twitch/subscriptions: list the subscriptions on an app's conduit, add and remove public ones – with client id + secret. */
+/**
+ * /twitch/subscriptions: list the subscriptions on an app's conduit, add and remove public ones – with client id +
+ * secret.
+ */
 @Bean()
 export class EventSubSubscriptionController {
     @Autowired()
@@ -94,7 +97,11 @@ export class EventSubSubscriptionController {
         if (auth instanceof Response) return auth;
         const {app, conduitId, accessToken}: AuthenticatedApp = auth;
 
-        const result: SubscriptionListResult = await this.eventSubPublicSubscriptionManager.listSubscriptions(app, accessToken, filter);
+        const result: SubscriptionListResult = await this.eventSubPublicSubscriptionManager.listSubscriptions(
+            app,
+            accessToken,
+            filter,
+        );
         if (result.status === "rejected") return HttpErrorResponse.format(400, "Bad Request", result.message);
         if (result.status === "failed") return HttpErrorResponse.format(502, "Bad Gateway", "Twitch could not list the subscriptions, try again later");
 
@@ -119,7 +126,11 @@ export class EventSubSubscriptionController {
         const auth: AuthenticatedApp | Response = await this.authenticate(request, context);
         if (auth instanceof Response) return auth;
 
-        const result: PublicSubscribeResult = await this.eventSubPublicSubscriptionManager.createPublicSubscription(auth.app, auth.accessToken, subscription);
+        const result: PublicSubscribeResult = await this.eventSubPublicSubscriptionManager.createPublicSubscription(
+            auth.app,
+            auth.accessToken,
+            subscription,
+        );
         switch (result.status) {
             case "created":
                 return Response.json({
@@ -128,11 +139,13 @@ export class EventSubSubscriptionController {
                 }, {
                     status: 201,
                 });
+
             case "exists":
                 return Response.json({
                     created: false,
                     subscription: null,
                 });
+
             case "failed":
                 // Twitch's client errors (e.g. 429: limit reached) go to the caller as they are.
                 if (result.httpStatus !== null && result.httpStatus >= 400 && result.httpStatus < 500) {
@@ -151,15 +164,21 @@ export class EventSubSubscriptionController {
         const auth: AuthenticatedApp | Response = await this.authenticate(request, context);
         if (auth instanceof Response) return auth;
 
-        const result: PublicUnsubscribeResult = await this.eventSubPublicSubscriptionManager.deletePublicSubscription(auth.app, auth.accessToken, subscription);
+        const result: PublicUnsubscribeResult = await this.eventSubPublicSubscriptionManager.deletePublicSubscription(
+            auth.app,
+            auth.accessToken,
+            subscription,
+        );
         switch (result) {
             case "deleted":
             case "kept":
                 return new Response(null, {
                     status: 204,
                 });
+
             case "not_found":
                 return HttpErrorResponse.format(404, "Not Found", "This application didn't request this subscription");
+
             case "failed":
                 return HttpErrorResponse.format(502, "Bad Gateway", "Twitch could not delete the subscription, try again later");
         }
@@ -188,7 +207,10 @@ export class EventSubSubscriptionController {
         const credentials: BasicCredentials | null = EventSubSubscriptionController.parseBasicAuth(request.headers.get("Authorization"));
         if (!credentials) return EventSubSubscriptionController.unauthorized("Authorization: Basic <client id>:<client secret> required");
 
-        const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(credentials.clientId, credentials.clientSecret);
+        const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(
+            credentials.clientId,
+            credentials.clientSecret,
+        );
         if (result.status === "unavailable") return HttpErrorResponse.format(503, "Service Unavailable", "Twitch could not be reached, try again later");
         if (result.status === "invalid") {
             this.appAuthFailureLimiter.recordFailure(context.remoteAddress);

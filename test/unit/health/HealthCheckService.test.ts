@@ -14,7 +14,8 @@ beforeEach((): void => {
     listening = true;
     statsRequests = 0;
 
-    // The real @HealthCheck methods run against these – RedisClient.checkHealth() pings, GatewayServer's reads `server`.
+    // The real @HealthCheck methods run against these – RedisClient.checkHealth() pings, GatewayServer's reads
+    // `server`.
     provideBean("redisClient", {ping: async (): Promise<number | null> => await ping()});
     provideBean("gatewayServer", {get server(): object | null {
         return listening ? {} : null;

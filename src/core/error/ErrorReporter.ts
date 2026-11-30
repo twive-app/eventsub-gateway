@@ -33,8 +33,20 @@ export interface ErrorReport {
 
 // Keys whose values never appear in a log (compared in lower case).
 const sensitiveKeys: Set<string> = new Set<string>([
-    "password", "pass", "token", "accesstoken", "access_token", "refreshtoken", "refresh_token",
-    "authorization", "clientsecret", "client_secret", "secret", "secretkey", "cookie", "set-cookie",
+    "password",
+    "pass",
+    "token",
+    "accesstoken",
+    "access_token",
+    "refreshtoken",
+    "refresh_token",
+    "authorization",
+    "clientsecret",
+    "client_secret",
+    "secret",
+    "secretkey",
+    "cookie",
+    "set-cookie",
 ]);
 
 // Stack frames that only pass an error on – the location is the first frame outside them.
@@ -42,7 +54,9 @@ const internalFiles: Set<string> = new Set<string>(["HttpClient.ts", "TwitchClie
 const stackFramePattern: RegExp = /^at\s+(?:(.+?)\s+\()?(.*?):(\d+):(\d+)\)?$/;
 const maxStackFrames: number = 10;
 
-/** Describes errors for the Logger – code, message, details (a failed request in full) and location; never logs itself. */
+/**
+ * Describes errors for the Logger – code, message, details (a failed request in full) and location; never logs itself.
+ */
 @Bean()
 export class ErrorReporter {
     /** Whether the value of this key must never be logged. */
@@ -75,7 +89,10 @@ export class ErrorReporter {
 
     /** A programming error (TypeError & co.) – its stack is always worth printing. */
     public isBug(error: unknown): boolean {
-        return error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError || error instanceof SyntaxError;
+        return error instanceof TypeError
+            || error instanceof ReferenceError
+            || error instanceof RangeError
+            || error instanceof SyntaxError;
     }
 
     /** Code, message and details – for a failed request the request, the response and its body. */

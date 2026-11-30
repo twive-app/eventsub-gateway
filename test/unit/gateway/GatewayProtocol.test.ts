@@ -22,7 +22,12 @@ describe("GatewayProtocol", (): void => {
     });
 
     test("the HEARTBEAT_ACK frame is a complete payload", (): void => {
-        expect(JSON.parse(GatewayProtocol.heartbeatAckFrame)).toEqual({op: GatewayOpCode.HeartbeatAck, d: null, s: null, t: null});
+        expect(JSON.parse(GatewayProtocol.heartbeatAckFrame)).toEqual({
+            op: GatewayOpCode.HeartbeatAck,
+            d: null,
+            s: null,
+            t: null,
+        });
     });
 
     test("clients may filter for the gateway's own events, but not for READY", (): void => {

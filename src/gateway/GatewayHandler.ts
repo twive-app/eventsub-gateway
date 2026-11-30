@@ -84,7 +84,11 @@ export class GatewayHandler {
 
         if (!connection.clientId || !connection.sessionId) return;
         connection.lastHeartbeatAt = Date.now();
-        this.connectionStore.heartbeat(connection.clientId, connection.connectionId, connection.sessionId).catch((error: unknown): void =>
+        this.connectionStore.heartbeat(
+            connection.clientId,
+            connection.connectionId,
+            connection.sessionId,
+        ).catch((error: unknown): void =>
             this.logger.warnThrottled("CONNECTION", "Could not record a heartbeat", undefined, error),
         );
     }
@@ -98,18 +102,22 @@ export class GatewayHandler {
         let events: Set<string> | null = null;
         if (data.events) {
             events = new Set<string>(data.events.map(GatewayProtocol.toDispatchEventName));
-            const invalid: string[] = [...events].filter((event: string): boolean => !GatewayProtocol.dispatchEventNames.has(event));
+            const invalid: string[] = [...events].filter((event: string): boolean =>
+                !GatewayProtocol.dispatchEventNames.has(event),
+            );
 
             if (invalid.length > 0) {
                 return this.connectionRegistry.close(connection, GatewayCloseCode.InvalidEvents, `Unknown events: ${invalid.slice(0, 5).join(", ")}`);
             }
         }
 
-        // subscriptionTypes: undefined keeps the stored ones, null allows every type, a list only these (as EventSub types).
+        // subscriptionTypes: undefined keeps the stored ones, null allows every type, a list only these (as EventSub
+        // types).
         let subscriptionTypes: string[] | null | undefined = data.subscriptionTypes;
         if (data.subscriptionTypes) {
             const types: (string | null)[] = data.subscriptionTypes.map(GatewayProtocol.toSubscriptionType);
-            // Unknown, or a type the gateway never creates for a user (e.g. channel.raid) – listing it would change nothing.
+            // Unknown, or a type the gateway never creates for a user (e.g. channel.raid) – listing it would change
+            // nothing.
             const invalid: string[] = data.subscriptionTypes.filter((_name: string, index: number): boolean => {
                 const type: string | null = types[index];
                 return type === null || !this.eventSubScopeService.isCreatedForAuthorizedUsers(type);
@@ -120,23 +128,37 @@ export class GatewayHandler {
             subscriptionTypes = [...new Set<string>(types as string[])].sort();
         }
 
-        await this.whileAuthenticating(connection, (): Promise<void> => this.runIdentify(connection, data, events, subscriptionTypes));
+        await this.whileAuthenticating(connection, (): Promise<void> =>
+            this.runIdentify(connection, data, events, subscriptionTypes),
+        );
     }
 
     /** IDENTIFY after the checks: claim, credentials, bot, subscription types, setup, session, READY. */
-    private async runIdentify(connection: LocalConnection, data: GatewayIdentifyData, events: Set<string> | null, subscriptionTypes: string[] | null | undefined): Promise<void> {
+    private async runIdentify(
+        connection: LocalConnection,
+        data: GatewayIdentifyData,
+        events: Set<string> | null,
+        subscriptionTypes: string[] | null | undefined,
+    ): Promise<void> {
         // Claim the pending connection so a second IDENTIFY/RESUME on it can't run in parallel.
         const pending: PendingConnection | null = await this.claimPending(connection, data.clientId);
         if (!pending) return;
 
         try {
-            const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(data.clientId, data.clientSecret);
+            const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(
+                data.clientId,
+                data.clientSecret,
+            );
             if (!this.connectionRegistry.isOpen(connection)) return;
             if (result.status !== "valid") return await this.credentialsNotAccepted(connection, pending, result, "identify", data.clientId);
 
             const credentials: ClientCredentials = result.credentials;
             // The bot first, so the setup already restores the subscriptions with the right bot.
-            const botUser: BotUserUpdate | null = await this.appBotUserService.updateBotUser(data.clientId, data.botUserId, credentials.accessToken);
+            const botUser: BotUserUpdate | null = await this.appBotUserService.updateBotUser(
+                data.clientId,
+                data.botUserId,
+                credentials.accessToken,
+            );
             if (!botUser) {
                 this.countAuthentication("identify", "invalid_bot");
                 this.logger.warn("AUTH", "IDENTIFY rejected: unknown botUserId (4004)", {
@@ -147,8 +169,16 @@ export class GatewayHandler {
                 return this.authenticationFailed(connection, "Invalid botUserId");
             }
 
-            const subscriptionTypesChanged: boolean = await this.appSetupService.updateSubscriptionTypes(data.clientId, subscriptionTypes);
-            const app: App | null = await this.appSetupService.setupApplication(data.clientId, credentials, botUser, subscriptionTypesChanged);
+            const subscriptionTypesChanged: boolean = await this.appSetupService.updateSubscriptionTypes(
+                data.clientId,
+                subscriptionTypes,
+            );
+            const app: App | null = await this.appSetupService.setupApplication(
+                data.clientId,
+                credentials,
+                botUser,
+                subscriptionTypesChanged,
+            );
             if (!this.connectionRegistry.isOpen(connection)) return;
 
             if (!app) {
@@ -174,7 +204,7 @@ export class GatewayHandler {
                 });
             }
 
-            this.connectionRegistry.send(connection, GatewayProtocol.createPayload<GatewayReadyData>(GatewayOpCode.Dispatch, {
+            const ready: GatewayPayload<GatewayReadyData> = GatewayProtocol.createPayload(GatewayOpCode.Dispatch, {
                 v: GatewayProtocol.version,
                 sessionId: session.sessionId,
                 application: {
@@ -186,7 +216,8 @@ export class GatewayHandler {
                 },
                 authorizedUserIds,
                 events: session.events,
-            }, GatewayDispatchEvent.Ready));
+            }, GatewayDispatchEvent.Ready);
+            this.connectionRegistry.send(connection, ready);
 
             this.authenticated(connection, app.clientId, session.sessionId, 0);
 
@@ -216,7 +247,10 @@ export class GatewayHandler {
         if (!pending) return;
 
         try {
-            const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(data.clientId, data.clientSecret);
+            const result: AppCredentialsResult = await this.appAuthenticator.getCredentials(
+                data.clientId,
+                data.clientSecret,
+            );
             if (!this.connectionRegistry.isOpen(connection)) return;
             if (result.status !== "valid") return await this.credentialsNotAccepted(connection, pending, result, "resume", data.clientId);
 
@@ -230,7 +264,11 @@ export class GatewayHandler {
                 return this.connectionRegistry.close(connection, GatewayCloseCode.InvalidSequence, "Invalid sequence");
             }
 
-            const attached: AttachedSession | null = await this.sessionStore.attach(data.clientId, data.sessionId, pending);
+            const attached: AttachedSession | null = await this.sessionStore.attach(
+                data.clientId,
+                data.sessionId,
+                pending,
+            );
             if (!attached) return await this.sessionNotFound(connection, pending);
 
             // null = the buffer no longer reaches back to seq.
@@ -255,11 +293,12 @@ export class GatewayHandler {
             for (const payload of replay) this.connectionRegistry.send(connection, payload);
 
             // The current app access token – RESUME may have renewed it (see AppTokenRenewalService).
-            this.connectionRegistry.send(connection, GatewayProtocol.createPayload<GatewayResumedData>(GatewayOpCode.Dispatch, {
+            const resumed: GatewayPayload<GatewayResumedData> = GatewayProtocol.createPayload(GatewayOpCode.Dispatch, {
                 sessionId: data.sessionId,
                 replayed: replay.length,
                 accessToken: result.credentials.accessToken,
-            }, GatewayDispatchEvent.Resumed));
+            }, GatewayDispatchEvent.Resumed);
+            this.connectionRegistry.send(connection, resumed);
 
             this.authenticated(connection, data.clientId, data.sessionId, replay.at(-1)?.s ?? data.seq);
 
@@ -387,7 +426,13 @@ export class GatewayHandler {
     }
 
     /** Redis failed during IDENTIFY/RESUME: INVALID_SESSION, the client may try again later. */
-    private async handleAuthenticationError(connection: LocalConnection, pending: PendingConnection, error: unknown, clientId: string, op: AuthenticationOp): Promise<void> {
+    private async handleAuthenticationError(
+        connection: LocalConnection,
+        pending: PendingConnection,
+        error: unknown,
+        clientId: string,
+        op: AuthenticationOp,
+    ): Promise<void> {
         this.countAuthentication(op, "error");
         this.logger.error("AUTH", `${op.toUpperCase()} failed`, {
             app: clientId,
