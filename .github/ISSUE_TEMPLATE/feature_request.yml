@@ -1,0 +1,73 @@
+name: Feature request
+description: Suggest something the gateway should do, or do differently.
+labels: [enhancement]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Describe the problem first – what you're trying to do and what's in the way – and then the solution you have in mind. That way we can also find another solution if this one doesn't fit.
+
+        **Missing or wrong Twitch types?** They come from [twitch-dev-types](https://github.com/twive-app/twitch-dev-types/issues) – please suggest them there. **Want to build it yourself?** Great – say so below and read the [Contributing Guide](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CONTRIBUTING.md) first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what's in the way today?
+      placeholder: My app needs to know when … but the gateway …
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should the gateway solve it? For the protocol, a payload example helps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds you use today or other solutions you thought about.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      description: Which part of the gateway is it about? Select all that apply.
+      multiple: true
+      options:
+        - Protocol (opcodes, events, IDENTIFY/RESUME)
+        - EventSub subscriptions / conduits
+        - HTTP endpoints (/twitch/subscriptions, /health, /metrics)
+        - Configuration (environment variables)
+        - Deployment (Docker image, compose, binaries, Pelican egg)
+        - Monitoring / logs
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: Contribution
+      description: Would you like to build it yourself?
+      options:
+        - No, just suggesting it
+        - Yes, I'd like to open a pull request
+        - Yes, with some help
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Is there an existing issue for this?
+      description: Please [search here](https://github.com/twive-app/eventsub-gateway/issues) to see if someone already suggested it.
+      options:
+        - label: I have searched the existing issues before opening this one.
+          required: true

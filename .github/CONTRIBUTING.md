@@ -27,14 +27,15 @@ Please follow our [Code of Conduct](https://github.com/twive-app/eventsub-gatewa
 | You want to …                        | Do this                                                                                                                                                                                                        |
 |--------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | report something that doesn't work   | open a [bug report](https://github.com/twive-app/eventsub-gateway/issues/new?template=bug_report.yml) – with the version, logs and how to reproduce it                                                         |
+| suggest a feature or a change        | open a [feature request](https://github.com/twive-app/eventsub-gateway/issues/new?template=feature_request.yml) – the problem first, then your idea                                                            |
 | report wrong or missing Twitch types | open an issue in [twitch-dev-types](https://github.com/twive-app/twitch-dev-types/issues/new/choose) – the gateway takes every Twitch type from there                                                          |
 | fix or build something yourself      | [make a change](#make-a-change-step-by-step) and open a pull request                                                                                                                                           |
 | find something to work on            | look for issues labeled [`good first issue`](https://github.com/twive-app/eventsub-gateway/labels/good%20first%20issue) or [`help wanted`](https://github.com/twive-app/eventsub-gateway/labels/help%20wanted) |
 | help without writing code            | review open pull requests, try the `dev` image (`ghcr.io/twive-app/eventsub-gateway:dev`) or improve the docs                                                                                                  |
 | report a security issue              | **don't open an issue** – follow the [Security Policy](https://github.com/twive-app/eventsub-gateway/blob/main/.github/SECURITY.md)                                                                            |
 
-For larger changes (a new feature, a protocol change, refactorings across several files) please open an issue first,
-so we can agree on the approach before you spend time on it.
+For larger changes (a new feature, a protocol change, refactorings across several files) please open a feature request
+first, so we can agree on the approach before you spend time on it.
 
 ## Set up the project
 
@@ -162,14 +163,15 @@ The gateway is configured only through environment variables. A new option needs
 
 1. a field in the schema in `src/core/config/ConfigSchema.ts` with a sensible `.default()` (or `required: true` in its
    mapping if there is no sensible default)
-2. an entry in `envMappings` in `src/core/config/EnvMapping.ts` (`SECTION_KEY` in upper snake case, `file: true` for
-   secrets)
+2. an entry in `envMappings` in `src/core/config/EnvMapping.ts` (`SECTION_KEY` in upper snake case, the parser –
+   `text`, `integer`, `flag` or `list` –, `file: true` for secrets that may also come from `<NAME>_FILE`)
 3. the variable with a short comment and its default in
    [`.env.example`](https://github.com/twive-app/eventsub-gateway/blob/main/.env.example) – a test checks that every
    variable there has a mapping and the other way round
 4. a row in [`docs/CONFIGURATION.md`](https://github.com/twive-app/eventsub-gateway/blob/main/docs/CONFIGURATION.md)
 5. a variable in the
    [Pelican egg](https://github.com/twive-app/eventsub-gateway/blob/main/pelican/egg-eventsub-gateway.yaml)
+6. in `compose.yml` only as a commented example in the `x-common` block, if operators commonly set it
 
 ### Supporting a new EventSub type or scope
 
@@ -206,19 +208,19 @@ to react, and describe it in the upgrade notes.
 is loaded in every session – what the gateway is, the commands and the hard rules. For the details, Claude reads the
 skill of the area it works in:
 
-| Skill               | Covers                                                                     |
-|---------------------|----------------------------------------------------------------------------|
-| `project-structure` | naming rule, file tree, where new code goes                                |
-| `code-conventions`  | beans, explicit types, formatting, logging, configuration, Redis           |
-| `testing`           | unit tests, flows against `TwitchMockup`, integration tests against Redis  |
-| `gateway-protocol`  | opcodes, close codes, sessions and RESUME, changing the protocol           |
-| `twitch-eventsub`   | conduits, the webhook, scope rules, subscriptions                          |
-| `build-and-release` | CLI, Docker image, compose, Pelican egg, workflows, releases               |
+| Skill               | Covers                                                                    |
+|---------------------|---------------------------------------------------------------------------|
+| `project-structure` | naming rule, file tree, where new code goes                               |
+| `code-conventions`  | beans, explicit types, formatting, logging, configuration, Redis          |
+| `testing`           | unit tests, flows against `TwitchMockup`, integration tests against Redis |
+| `gateway-protocol`  | opcodes, close codes, sessions and RESUME, changing the protocol          |
+| `twitch-eventsub`   | conduits, the webhook, scope rules, subscriptions                         |
+| `build-and-release` | CLI, Docker image, compose, Pelican egg, workflows, releases              |
 
-They live in [`.claude/skills/`](https://github.com/twive-app/eventsub-gateway/tree/main/.claude/skills) and describe
-the same rules as the [Codebase Structure](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CODEBASE.md)
-– with another assistant, point it to that document and this guide. When your change alters a rule, a name or the
-structure, update `CLAUDE.md`, the skill and the Codebase Structure together. Your personal
+They live in [`.claude/skills/`](https://github.com/twive-app/eventsub-gateway/tree/main/.claude/skills) and hold the
+detailed rules that the [Codebase Structure](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CODEBASE.md)
+summarizes – with another assistant, point it to the skills and this guide. When your change alters a rule, a name or
+the structure, update the skill (and the Codebase Structure or `CLAUDE.md` where they mention it). Your personal
 `.claude/settings.local.json` is ignored by git.
 
 **You stay responsible:**
