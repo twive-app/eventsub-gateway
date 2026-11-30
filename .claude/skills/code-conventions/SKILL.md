@@ -1,0 +1,227 @@
+---
+name: code-conventions
+description: How TypeScript is written in the EventSub Gateway – Bun runtime and tsconfig, the bean container and its decorators, explicit types (ESLint), formatting and line wrapping, exports and visibility, logging with modules and field names, errors, HTTP routes and Twitch calls, configuration options (with the checklist for a new one), Redis rules and keys. Use before writing or reviewing any code in src/ or test/.
+---
+
+# Code conventions
+
+Where a file goes is in `project-structure`, how tests are built in `testing`. `.github/CODEBASE.md` is the
+human-readable version of these rules – when one changes, change it there in the same change.
+
+## Bun and TypeScript
+
+- **Bun** (exact version in `engines.bun` of `package.json` and `ARG BUN_VERSION` of the `Dockerfile`) is runtime,
+  package manager and bundler. Prefer its built-ins: `Bun.serve` (HTTP and WebSocket), `RedisClient` from `"bun"`
+  (imported as `BunRedisClient`), `fetch`, `crypto.randomUUID()`, `node:crypto`, `Bun.sleep`.
+- `tsconfig.json`: Bun's recommendation (`module: Preserve`, `moduleResolution: bundler`, `noEmit`,
+  `verbatimModuleSyntax`, `allowImportingTsExtensions`) plus `experimentalDecorators: true` and
+  `useDefineForClassFields: false` – the bean container needs both. `strict`, `noUnusedLocals`,
+  `useUnknownInCatchVariables`.
+- One path alias per top-level folder: `@core/*`, `@twitch/*`, `@gateway/*`, `@health/*` (a new folder needs its line
+  in `tsconfig.json`). Every import of `src/` uses the alias with the `.ts` extension, also inside the same folder:
+  `import type {SessionStore} from "@gateway/session/SessionStore.ts";`. Only the side-effect imports in `Main.ts`
+  leave the extension out. Tests import `src/` through the aliases and other `test/` files relatively.
+
+## Beans
+
+`core/bean/BeanManager.ts` is the container (registry, lifecycle, routes, crons, shutdown hooks, health checks,
+handler tables, events); the decorators in `core/bean/BeanDecorators.ts` only hand metadata to it.
+
+| Decorator                   | Effect                                                                                              |
+|-----------------------------|-----------------------------------------------------------------------------------------------------|
+| `@Bean()`                   | creates the class once when its module loads, registered under the class name                       |
+| `@Autowired()`              | lazy getter for another bean – the **property name** is the camelCase class name                    |
+| `@PostConstruct()`          | runs after every module loaded, awaited one after another **in import order**                       |
+| `@MainClass()`              | only on `Main`: installs the process handlers, runs the `@PostConstruct`s, starts the crons         |
+| `@Route(method, path)`      | HTTP route of `HttpServer`: `(request: BunRequest, context: RouteContext) => Promise<Response>`     |
+| `@Cron(cronTime)`           | croner job (seconds allowed: `*/5 * * * * *`), skipped while the last run still runs, errors logged |
+| `@HealthCheck(name)`        | part of `GET /health`, the health push and `/metrics`: returns `{ok, failure?, details?}`           |
+| `@OnRedisReady()`           | runs once when Redis is reachable for the first time – startup work that needs Redis                |
+| `@ShutdownHook(order = 50)` | runs on SIGINT/SIGTERM, a failed startup or an uncaught exception, lowest order first               |
+| `@OpCode(op, schema)`       | `gateway/GatewayBeanDecorators.ts`: handles a client opcode, `d` validated with the schema          |
+
+- `src/index.ts` runs the CLI without loading a bean; only to start the gateway it imports `src/Main.ts`, which
+  imports **every bean file in startup order** (core → twitch → gateway → health, `HttpServer` last). A new bean file
+  goes into that list – `test/unit/core/bean/BeanManager.test.ts` checks that `HttpServer` stays last.
+- A value import of a bean file elsewhere loads it earlier and moves its `@PostConstruct` forward. Helpers that other
+  files import as values therefore live in files without a bean (`HttpErrorResponse`).
+- **Constructors are free of side effects and never use other beans** – put that work into `@PostConstruct()`.
+- A failing `@PostConstruct` stops the startup through `ProcessManager.shutdown()`, so the shutdown hooks close what
+  already started. A `@PostConstruct` must never wait forever.
+- Shutdown order today: health push 1, gateway 10, HTTP 20, webhook processing 30, Redis 100.
+- Recurring work is always a `@Cron` – never `setInterval`.
+
+## Explicit types (checked by ESLint)
+
+Everything that can carry a type annotation has one, even where TypeScript could infer it:
+
+| What                                                                  | Rule                                               |
+|-----------------------------------------------------------------------|----------------------------------------------------|
+| variables (`const`, `let`)                                            | `no-restricted-syntax` in `eslint.config.ts`       |
+| destructuring, class properties, parameters (also of arrow callbacks) | `@typescript-eslint/typedef`                       |
+| return types of functions, methods and arrow functions (also `void`)  | `@typescript-eslint/explicit-function-return-type` |
+| `public`/`private`/`protected` on every member, constructors too      | `@typescript-eslint/explicit-member-accessibility` |
+
+```ts
+const port: number = 3000;                        // not: const port = 3000;
+const {clientId, secret}: Credentials = data;     // not: const {clientId, secret} = data;
+private isShuttingDown: boolean = false;          // not: private isShuttingDown = false;
+ids.map((id: string): string => id.trim());       // not: ids.map((id) => id.trim());
+for (let i: number = 0; i < 3; i++) { … }
+```
+
+The only exceptions (the ESLint options allow exactly these – never `eslint-disable`): loop variables of
+`for…of`/`for…in`, `catch (error)` (already `unknown`), zod schemas named `…Schema` whose value is a call (the type sits
+next to it: `type AppToken = z.infer<typeof appTokenSchema>`), and objects with `as const` or `satisfies`. If a type is
+awkward inline, add a named type or use an indexed access type (`ConfigValues["gateway"]["rateLimit"]`).
+
+- No `any` (use `unknown` + narrowing or zod), no non-null assertion except on `@Autowired`/definite fields.
+- `interface` for object shapes, `type` for unions and mapped types, `import type` for type-only imports.
+- Enum members PascalCase; variables and module constants camelCase (`const maxMessageAgeMs: number = …`).
+
+## Formatting
+
+ESLint checks double quotes, 4 spaces, `{a}` without inner spaces, at most one empty line and trailing commas on
+multiline lists – `always-multiline` also wants one **after the last argument of a wrapped call** and the last
+parameter of a wrapped signature. `bun run lint:fix` fixes those. The layout below is **not** checked – keep to it
+by hand. New and changed lines have at most 120 characters (`.editorconfig`; older code still has longer lines –
+wrap them when you touch them).
+
+- **Object literals: one property per line with a trailing comma** – log fields, return values, arguments, options,
+  array entries – even with a single property. Only objects of shorthand properties may stay on one line if they fit
+  (`{port}`, `{accessToken, clientId}`), and short constants that read as a table (the condition templates at the top
+  of `EventSubScopeRules.ts`).
+
+  ```ts
+  this.logger.warn("AUTH", "IDENTIFY rejected: unknown botUserId (4004)", {
+      app: data.clientId,
+      botUser: data.botUserId,
+      ip: connection.socket.data.remoteAddress,
+  });
+  if (!pending) return {
+      status: "expired",
+  };
+  ```
+
+- **Too long for one line:** arrays one entry per line; method chains one call per line with the dot in front; the
+  body of an arrow function on the next line with the closing `)` on its own line; conditions broken before `&&` /
+  `||` with the closing `)` on its own line; named imports one per line.
+
+  ```ts
+  const existing: EventSubSubscription[] = subs.filter((sub: EventSubSubscription): boolean =>
+      EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId),
+  );
+  if (!EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId)
+      || publicKeys.has(EventSubSubscriptionHelper.subscriptionKey(sub))
+  ) continue;
+  ```
+
+- An `if` with a single statement has no braces. `case` blocks get braces only when they need their own scope.
+- A one-line arrow callback with a statement body becomes an expression: `(): void => job.stop()`.
+- A value used once goes straight where it's used instead of into a variable, unless the name explains something.
+- Imports: Node built-ins (`node:crypto`), packages (`bun`, `zod`, `twitch-dev-types`), then the aliases.
+- A shape used more than once gets a named `interface`, members one per line.
+
+## Exports, visibility and comments
+
+- `export` only what another file imports; delete what nothing uses. Bean classes only loaded by `Main.ts` keep their
+  `export`.
+- `public` only for members used outside the class – including the methods the container calls (`@Route`, `@Cron`,
+  `@PostConstruct`, `@ShutdownHook`, `@OnRedisReady`, `@HealthCheck`, `@OpCode`). Everything else `private`; tsc
+  reports unused private members.
+- Static-only classes are fine for helpers without state (`HttpErrorResponse`, `EventSubSubscriptionHelper`).
+- JSDoc (`/** … */`) on every class and every method that isn't self-explanatory – one sentence. Inline `//` comments
+  explain *why*, not *what*.
+
+## Logging
+
+`this.logger.<debug|info|success|warn|error>(MODULE, message, fields?, error?)`, and `warnThrottled(…)` (once per
+30 s per message, with a `suppressed` count) for anything that can repeat per request or event.
+
+| Module   | For                                      | Module       | For                                   |
+|----------|------------------------------------------|--------------|---------------------------------------|
+| `SYSTEM` | startup, shutdown, process               | `CONDUIT`    | conduits and shards                   |
+| `REDIS`  | the Redis connection                     | `EVENTSUB`   | subscriptions, limits, authorizations |
+| `HTTP`   | HTTP server and routes                   | `WEBHOOK`    | incoming Twitch messages              |
+| `HEALTH` | health push                              | `GATEWAY`    | the WebSocket server                  |
+| `AUTH`   | credentials, app tokens, blocked clients | `CONNECTION` | sockets, heartbeats, timeouts         |
+| `APP`    | app setup, bot user, cleanup             | `SESSION`    | IDENTIFY, RESUME, close               |
+|          |                                          | `DISPATCH`   | sending events to sessions            |
+
+- **Message:** short, without ids or values (`"Subscribe failed"`); a close code belongs in it
+  (`"Heartbeat missed, closing (4008)"`). Never JSON in the message.
+- **Fields:** the id of what the module is about comes **first** and is called `id` (client id under `APP`, conduit id
+  under `CONDUIT`, subscription id under `EVENTSUB`, session id under `SESSION`, connection id under `CONNECTION`;
+  under `WEBHOOK` it's `message`, the Twitch message id). Then `app` (client id), then the rest: `user`, `botUser`,
+  `session`, `conn`, `conduit`, `type`, `ip`, `count`, `reason`, `status`.
+- **Levels:** `debug` per request, event or subscription (only with `LOG_DEBUG`; guard expensive ones with
+  `isDebugEnabled()`), `info` state changes, `success` a completed action, `warn` what the gateway handles itself,
+  `error` what stays broken. Many similar actions → one `info` with `count`.
+- **Errors** go along as the last argument. `ErrorReporter` (only the `Logger` uses it) builds the report and
+  redacts every secret. Own errors: `throw new MainError("MACHINE_CODE", "message")`.
+- **Never log or store secrets or tokens in plain text.** The `Logger` escapes control characters of client input –
+  still never log whole client payloads.
+
+## HTTP and Twitch calls
+
+- `HttpServer` (`SERVER_PORT`) serves every `@Route`; routes live in `…Controller` beans. A thrown error becomes 500,
+  a too large body 413, an unknown route 404 – all with `HttpErrorResponse.format(status, error, message?, headers?)`,
+  which controllers use for their own errors too.
+- The client address comes from the route `context` / `ProxyService.resolve()` (`X-Forwarded-For` only from
+  `TRUSTED_PROXIES`), never from the header directly; per-address limits use `ProxyService.toLimitKey()`.
+- Signatures need the raw body: `await request.text()`, then verify, then `JSON.parse`.
+- Every Twitch call is a method of `TwitchClient` on top of `core/http/HttpClient.ts` (fetch, timeout, JSON, query
+  building). A non-2xx response throws `HttpError` (`HttpError.statusOf(error)`, `HttpError.messageOf(error)`); the
+  calling bean logs its own message and returns `null`/`false`.
+
+## Configuration
+
+- `core/config/ConfigSchema.ts` – the zod schema with every default (sections with `.prefault({})`).
+- `core/config/EnvMapping.ts` – `envMappings`: variable → option path, parser (`text`, `integer`, `flag` =
+  `z.stringbool()`, never `z.coerce.boolean()`, `list` = comma separated), `file: true` for secrets that may come from
+  `<NAME>_FILE`, `required: true` only without a sensible default.
+- `ConfigManager` reads `process.env` once, treats empty values as unset and reports every problem in one error that
+  stops the startup (secrets never echoed). Read options with `this.configManager.get().section.key`.
+
+**A new option needs all of:**
+
+1. a field in `ConfigSchema.ts` with a sensible `.default()`
+2. an entry in `EnvMapping.ts` (`SECTION_KEY` in upper snake case, the right parser, `file: true` for secrets)
+3. the variable with a comment and its default in the right block of `.env.example` –
+   `test/unit/core/config/ConfigManager.test.ts` fails when `.env.example` and `envMappings` differ
+4. a row in the matching section of `docs/CONFIGURATION.md` (and `docs/SETUP.md` where operators need to know it)
+5. a variable in `pelican/egg-eventsub-gateway.yaml`
+6. in `compose.yml` only as a commented example in the `x-common` block, if operators commonly set it
+
+## Redis
+
+Redis is the only datastore, with exactly one gateway instance per Redis database. In memory only what can't be
+serialised or concerns an open socket (`ConnectionRegistry`) plus per-process caches and counters.
+
+```
+twitch:apps:index                                       SET     all client ids                    AppStore
+twitch:apps:<clientId>:app                              JSON    app (conduit, bot, types, flags)  AppStore
+twitch:apps:<clientId>:token                            JSON    app access token (TTL)            AppStore
+twitch:apps:<clientId>:users                            SET     authorized user ids               AppStore
+twitch:apps:<clientId>:public                           HASH    requested public subscriptions    AppStore
+twitch:eventsub:messages:<messageId>                    STRING  webhook de-duplication (TTL)      EventSubWebhookStore
+gateway:apps:<clientId>:sessions:index                  SET     session ids of the app            SessionStore
+gateway:apps:<clientId>:sessions:<sessionId>:session    JSON    session                           SessionStore
+gateway:apps:<clientId>:sessions:<sessionId>:seq        STRING  sequence number                   SessionStore
+gateway:apps:<clientId>:sessions:<sessionId>:buffer     LIST    replay buffer                     SessionStore
+gateway:apps:<clientId>:connections:<connectionId>      JSON    identified connection             ConnectionStore
+gateway:pending:<connectionId>                          JSON    before IDENTIFY/RESUME            ConnectionStore
+```
+
+- Only `…Store` beans use `RedisClient`, each for its own keys. Keys only from `RedisKeys` (also in Lua: pass them as
+  `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. `twitch:*` belongs to `src/twitch/`,
+  `gateway:*` to `src/gateway/`; no key is the prefix of another (`…:index`, `…:app`). A new key goes into
+  `RedisKeys`, its store, this list and the one in `CODEBASE.md`.
+- A store never touches another store's keys. An atomic operation across two stores uses the other store's `add…()`
+  helper inside one transaction (`ConnectionStore.addPromotion` in `SessionStore`).
+- **Never `MULTI`/`EXEC`** – Bun shares one connection between all callers. `transaction(build)` runs the commands
+  of a `RedisClientTransaction` in one Lua script, `pipeline(build)` batches without atomicity, `evalScript()` runs
+  own scripts (`SessionStoreScripts`), `updateJson()` is compare-and-set, `createIfNotExists()` is SET NX + index.
+- Commands fail fast while Redis is down. Never drop state silently: abort and let the caller answer (IDENTIFY or
+  RESUME → INVALID_SESSION). Only caches may degrade (webhook de-duplication → process anyway).
+- Lua may decode JSON with `cjson` but must not re-encode values that contain arrays (an empty array becomes `{}`).
