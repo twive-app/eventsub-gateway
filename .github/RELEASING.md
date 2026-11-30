@@ -1,14 +1,13 @@
 # Releasing
 
-For maintainers: how a version of the gateway gets from `dev` to a GitHub release and a Docker image. Everything below is
-what the workflows in [`workflows/`](workflows) do – `ci.yml`, `release.yaml`, `docker-publish.yml` and
-`cleanup-images.yaml`.
+For maintainers: how a version of the gateway gets from `dev` to a GitHub release and a Docker image. Everything below
+is done by the workflows in [`workflows/`](workflows) – [section 5](#5-workflows) lists them all.
 
 - [1. Versioning](#1-versioning)
 - [2. Branches](#2-branches)
 - [3. Creating a release](#3-creating-a-release)
 - [4. Prereleases](#4-prereleases)
-- [5. Automatic builds without a release](#5-automatic-builds-without-a-release)
+- [5. Workflows](#5-workflows)
 - [6. When something goes wrong](#6-when-something-goes-wrong)
 - [7. Hotfix](#7-hotfix)
 - [8. Once, before the first release](#8-once-before-the-first-release)
@@ -28,23 +27,22 @@ what the workflows in [`workflows/`](workflows) do – `ci.yml`, `release.yaml`,
 | **Patch** | Fixes and internal changes without new behaviour for apps or operators (also dependency and base image updates)                                                                                                                                                                                         |
 
 The version comes **only from the tag** – nobody bumps it by hand. `package.json` always keeps the placeholder
-`"version": "0.0.0"` (the lint workflow fails otherwise); the release and publish workflows write the version of the tag
-into `package.json` while building; the release workflow also keeps that state on a branch `release/vX.Y.Z`. Tags in any other format are rejected. Images built from
-`dev` report the latest tag before them plus the commit, e.g. `1.2.3-dev.abc1234` (`0.0.0-dev.…` before the first
-release); local builds report `0.0.0`.
+`"version": "0.0.0"` (CI fails otherwise); the release and publish workflows write the version of the tag into
+`package.json` while building, and the release workflow keeps that state on a branch `release/vX.Y.Z`. Tags in any
+other format are rejected. Images built from `dev` report the latest tag before them plus the commit, e.g.
+`1.2.3-dev.abc1234` (`0.0.0-dev.…` before the first release); local builds report `0.0.0`.
 
 ## 2. Branches
 
 Development happens on `dev`, releases are cut from `main`:
 
 1. Open a pull request `dev` → `main`.
-2. Wait for the checks of *Continuous Integration* (`ci.yml`): *Typecheck & ESLint* (also placeholder version,
-   dependency audit and tests with at least 90 % coverage), *Dependency review*, *Commit messages* and *Build* (both
-   binaries compiled and smoke-tested against Redis).
+2. Wait for the [checks](#checks) of *Continuous Integration* (`ci.yml`): *Typecheck & ESLint*, *Dependency review*,
+   *Commit messages* and *Build*.
 3. Merge with a normal merge commit.
 
 `main` gets no Docker image of its own – its releases become `vX.Y.Z` and `latest`. Every push to `dev` builds the
-image `dev` (see [section 5](#5-automatic-builds-without-a-release)).
+image `dev` (see [section 5](#5-workflows)).
 
 ## 3. Creating a release
 
@@ -97,33 +95,49 @@ image `dev` (see [section 5](#5-automatic-builds-without-a-release)).
 ## 4. Prereleases
 
 A prerelease is a version with `-alpha.N`, `-beta.N` or `-rc.N` (`release.yaml` sets the prerelease flag of the draft
-from it) – just tag e.g. `v1.3.0-beta.1`. `docker-publish.yml` follows the flag of the published release: a prerelease gets its own
-tag (e.g. `v1.3.0-rc.1`) and the channel tag `alpha`, `beta` or `rc` (from `-alpha`, `-beta`, `-rc` in the tag), so
-testers can follow e.g. `ghcr.io/twive-app/eventsub-gateway:beta` – never `latest`. The weekly rebuild
-([section 5](#5-automatic-builds-without-a-release)) ignores prereleases – it rebuilds GitHub's *latest* release, and
+from it) – just tag e.g. `v1.3.0-beta.1`. `docker-publish.yml` follows the flag of the published release: a prerelease
+gets its own tag (e.g. `v1.3.0-rc.1`) and the channel tag `alpha`, `beta` or `rc` (from `-alpha`, `-beta`, `-rc` in the
+tag), so testers can follow e.g. `ghcr.io/twive-app/eventsub-gateway:beta` – never `latest`. The weekly rebuild
+([section 5](#5-workflows)) ignores prereleases – it rebuilds GitHub's *latest* release, and
 the channel tags only move with the next prerelease of that channel.
 
-## 5. Automatic builds without a release
+## 5. Workflows
 
-| Trigger                                        | Workflow              | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-|------------------------------------------------|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Push to `dev`                                  | `docker-publish.yml`  | `ci.yml`, then the image `dev` with the version `<latest tag>-dev.<short sha>` (SBOM, provenance, vulnerability scan)                                                                                                                                                                                                                                                                                                                                         |
-| Sundays 03:00 UTC                              | `cleanup-images.yaml` | old untagged image versions removed, see [Cleanup](#cleanup)                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Push to `main` / `dev`, pull requests, by hand | `ci.yml`              | typecheck, ESLint, placeholder version `0.0.0`, `bun audit` (runtime dependencies, high or worse), tests with ≥ 90 % coverage; both binaries compiled and smoke-tested (`--version`, start, healthcheck, SIGTERM) and uploaded as workflow artifacts – skipped when only docs changed, the check `Build` sums it up; for pull requests also every commit message (commitlint) and the dependency review. `release.yaml` and `docker-publish.yml` run it first |
-| Mondays 00:00 UTC                              | `docker-publish.yml`  | the latest (non-prerelease) release rebuilt with fresh base images: tags `vX.Y.Z` and `latest`                                                                                                                                                                                                                                                                                                                                                                |
+| Workflow                    | Runs on                                                        | Does                                                                                                  |
+|-----------------------------|----------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `ci.yml`                    | push to `main`/`dev`, pull requests, by hand, called by others | the checks below                                                                                      |
+| `release.yaml`              | pushed tag `v*`                                                | `ci.yml`, then the draft release with binaries ([section 3](#3-creating-a-release))                   |
+| `docker-publish.yml`        | published release, push to `dev`, Mondays 00:00 UTC            | `ci.yml`, then the Docker image with SBOM, provenance and vulnerability scan ([below](#image-builds)) |
+| `cleanup-images.yaml`       | Sundays 03:00 UTC, by hand                                     | removes old untagged images ([below](#cleanup))                                                       |
+| `dependabot-auto-merge.yml` | pull requests of Dependabot                                    | turns on auto-merge for minor and patch updates ([section 8](#8-once-before-the-first-release))       |
+| `labels.yml`                | change of `.github/labels.yml` on `main`, by hand              | creates and updates the repository labels                                                             |
 
-`skip docker` or `docker skip` in the message of the head commit of a push to `dev` skips the image build.
-Releases and the weekly rebuild always build.
+### Checks
+
+`ci.yml` (*Continuous Integration*) runs these jobs – their names are the required checks of the branch rules:
+
+- **Typecheck & ESLint:** placeholder version `0.0.0`, ESLint, TypeScript, `bun audit` (runtime dependencies, high or
+  worse) and the tests with at least 90 % coverage.
+- **Dependency review** and **Commit messages** (commitlint) – pull requests only.
+- **Build:** both binaries compiled and smoke-tested against Redis (`--version`, start, healthcheck, SIGTERM) and
+  uploaded as workflow artifacts. Skipped when only docs changed – the check `Build` still reports.
+
+### Image builds
+
+Besides the release (`vX.Y.Z`, `latest`, see [section 3](#3-creating-a-release)), `docker-publish.yml` builds:
+
+- **`dev`** on every push to `dev`, with the version `<latest tag>-dev.<short sha>`. `skip docker` or `docker skip` in
+  the message of the head commit skips it.
+- **The latest release again** every Monday at 00:00 UTC with fresh base images: tags `vX.Y.Z` and `latest`.
+  Prereleases are not rebuilt.
 
 ### Cleanup
 
 `cleanup-images.yaml` runs every Sunday at 03:00 UTC and removes untagged image versions from GHCR that are older than
-30 days and that no tagged image references – the earlier builds of `dev` and the images replaced by the
-weekly release rebuild.
-
-Every tagged image (releases, `latest`, `alpha`/`beta`/`rc`, `dev`) stays, including every manifest it
-references. Images pulled **by digest** (`…@sha256:…`) of an old build stop working
-after 30 days – pin release tags instead.
+30 days and that no tagged image references – the earlier builds of `dev` and the images replaced by the weekly release
+rebuild. Every tagged image (releases, `latest`, `alpha`/`beta`/`rc`, `dev`) stays, including every manifest it
+references. Images pulled **by digest** (`…@sha256:…`) of an old build stop working after 30 days – pin release tags
+instead.
 
 Run it by hand under *Actions* → *Cleanup images* → *Run workflow* with a different age (`days`) or as a dry run
 (`dry_run`), which only lists what would be removed:
@@ -132,8 +146,9 @@ Run it by hand under *Actions* → *Cleanup images* → *Run workflow* with a di
 gh workflow run cleanup-images.yaml -f days=7 -f dry_run=true
 ```
 
-Deleting needs the **Admin** role of this repository on the package: organisation → Packages → `gateway` → *Package
-settings* → *Manage Actions access*. If the run fails with `403`, add the repository there with the role *Admin*.
+Deleting needs the **Admin** role of this repository on the package: organization → *Packages* → `eventsub-gateway` →
+*Package settings* → *Manage Actions access*. If the run fails with `403`, add the repository there with the role
+*Admin*.
 
 ## 6. When something goes wrong
 
@@ -166,7 +181,7 @@ version (`v1.2.4`) with the fix.
 
 ## 8. Once, before the first release
 
-- **Make the package public:** after the first image push, GitHub → organisation → *Packages* → `eventsub-gateway` →
+- **Make the package public:** after the first image push, GitHub → organization → *Packages* → `eventsub-gateway` →
   *Package settings* → *Change visibility* → *Public*. Otherwise `docker pull` needs a login.
 - **Tag ruleset:** *Settings → Rules → Rulesets → New tag ruleset* for `v*` that restricts creations, updates and
   deletions, with maintainers as the only bypass – only they can start a release.
@@ -186,8 +201,7 @@ version (`v1.2.4`) with the fix.
 - [ ] Pull request `dev` → `main` merged, all checks green
 - [ ] `main` pulled locally, tag `vX.Y.Z` created and pushed
 - [ ] *Release* workflow green (checks included), branch `release/vX.Y.Z` exists
-- [ ] Draft has `eventsub-gateway-linux-x64`, `eventsub-gateway-linux-arm64`, `checksum.txt`; prerelease
-  flag correct
+- [ ] Draft has `eventsub-gateway-linux-x64`, `eventsub-gateway-linux-arm64`, `checksum.txt`; prerelease flag correct
 - [ ] Release notes written (features, fixes, breaking changes, new variables)
 - [ ] Draft published
 - [ ] *Docker Publish* workflow green
