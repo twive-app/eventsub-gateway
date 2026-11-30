@@ -12,15 +12,15 @@ use them.
 
 ## Where things are described
 
-| Topic                                          | Document                                                      |
-|------------------------------------------------|---------------------------------------------------------------|
-| What the gateway does, quick start             | `README.md`                                                   |
-| Running it (Docker, proxy, monitoring)         | `docs/SETUP.md`                                               |
-| Every environment variable, Redis              | `docs/CONFIGURATION.md`                                       |
-| The WebSocket protocol for app developers      | `docs/GATEWAY.md`, `examples/eventsub-gateway-client.mjs`     |
-| Setup for contributors, commits, pull requests | `.github/CONTRIBUTING.md`                                     |
-| Structure and code conventions                 | `.github/CODEBASE.md` (the human version of the skills below) |
-| Versions, releases, workflows                  | `.github/RELEASING.md`                                        |
+| Topic                                          | Document                                                               |
+|------------------------------------------------|------------------------------------------------------------------------|
+| What the gateway does, quick start             | `README.md`                                                            |
+| Running it (Docker, proxy, monitoring)         | `docs/SETUP.md`                                                        |
+| Every environment variable, Redis              | `docs/CONFIGURATION.md`                                                |
+| The WebSocket protocol for app developers      | `docs/GATEWAY.md`, `examples/eventsub-gateway-client.mjs`              |
+| Setup for contributors, commits, pull requests | `.github/CONTRIBUTING.md`                                              |
+| Structure and code conventions                 | `.github/CODEBASE.md` – an overview; the rules are in the skills below |
+| Versions, releases, workflows                  | `.github/RELEASING.md`                                                 |
 
 A change that users, operators or contributors notice updates the matching document **in the same change**.
 
@@ -86,5 +86,7 @@ TypeScript 7.
 - Branches start from `dev`; pull requests go against `dev` and are merged with a merge commit.
 - macOS is case-insensitive: when a path only changes case, run `git rm -r --cached <old path>` before
   `git add <new path>`, otherwise git keeps the old casing.
-- `CLAUDE.md` and `.claude/skills/` are committed – when a rule, a name or the structure changes, update them together
-  with `.github/CODEBASE.md`. `.claude/settings.local.json` stays local.
+- `CLAUDE.md` and `.claude/skills/` are committed – a rule is written once, in its skill; `.github/CODEBASE.md` gives
+  an overview and links to the skills. When a rule changes, change the skill; when a skill or one of its sections is
+  added, renamed or removed, update `CODEBASE.md` too.
+  `.claude/settings.local.json` stays local.

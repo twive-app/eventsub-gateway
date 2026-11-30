@@ -5,8 +5,9 @@ description: How TypeScript is written in the EventSub Gateway – Bun runtime a
 
 # Code conventions
 
-Where a file goes is in `project-structure`, how tests are built in `testing`. `.github/CODEBASE.md` is the
-human-readable version of these rules – when one changes, change it there in the same change.
+Where a file goes is in `project-structure`, how tests are built in `testing`. This skill is where the rules live –
+`.github/CODEBASE.md` only summarizes them and links here. When a rule changes, change it here; when a section is
+added, renamed or removed, update the overview in `CODEBASE.md` too.
 
 ## Bun and TypeScript
 
@@ -27,18 +28,18 @@ human-readable version of these rules – when one changes, change it there in t
 `core/bean/BeanManager.ts` is the container (registry, lifecycle, routes, crons, shutdown hooks, health checks,
 handler tables, events); the decorators in `core/bean/BeanDecorators.ts` only hand metadata to it.
 
-| Decorator                   | Effect                                                                                              |
-|-----------------------------|-----------------------------------------------------------------------------------------------------|
-| `@Bean()`                   | creates the class once when its module loads, registered under the class name                       |
-| `@Autowired()`              | lazy getter for another bean – the **property name** is the camelCase class name                    |
-| `@PostConstruct()`          | runs after every module loaded, awaited one after another **in import order**                       |
-| `@MainClass()`              | only on `Main`: installs the process handlers, runs the `@PostConstruct`s, starts the crons         |
-| `@Route(method, path)`      | HTTP route of `HttpServer`: `(request: BunRequest, context: RouteContext) => Promise<Response>`     |
-| `@Cron(cronTime)`           | croner job (seconds allowed: `*/5 * * * * *`), skipped while the last run still runs, errors logged |
-| `@HealthCheck(name)`        | part of `GET /health`, the health push and `/metrics`: returns `{ok, failure?, details?}`           |
-| `@OnRedisReady()`           | runs once when Redis is reachable for the first time – startup work that needs Redis                |
-| `@ShutdownHook(order = 50)` | runs on SIGINT/SIGTERM, a failed startup or an uncaught exception, lowest order first               |
-| `@OpCode(op, schema)`       | `gateway/GatewayBeanDecorators.ts`: handles a client opcode, `d` validated with the schema          |
+| Decorator                   | Effect                                                                                                                                                                                                                    |
+|-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `@Bean()`                   | creates the class once when its module loads, registered under the class name                                                                                                                                             |
+| `@Autowired()`              | lazy getter for another bean – the **property name** is the camelCase class name                                                                                                                                          |
+| `@PostConstruct()`          | runs after every module loaded, awaited one after another **in import order**                                                                                                                                             |
+| `@MainClass()`              | only on `Main`: installs the process handlers, runs the `@PostConstruct`s, starts the crons                                                                                                                               |
+| `@Route(method, path)`      | HTTP route of `HttpServer`: `(request: BunRequest, context: RouteContext) => Promise<Response>`                                                                                                                           |
+| `@Cron(cronTime)`           | croner job (seconds allowed: `*/5 * * * * *`), skipped while the last run still runs, errors logged                                                                                                                       |
+| `@HealthCheck(name)`        | part of `GET /health`, the health push and `/metrics`: returns `{ok, failure?, details?}`                                                                                                                                 |
+| `@OnRedisReady()`           | runs once when Redis is reachable for the first time – startup work that needs Redis                                                                                                                                      |
+| `@ShutdownHook(order = 50)` | runs on SIGINT/SIGTERM, a failed startup or an uncaught exception, lowest order first                                                                                                                                     |
+| `@OpCode(op, schema)`       | `gateway/GatewayBeanDecorators.ts`: handles a client opcode; `GatewayServer` validates `d` with the schema (else 4002), unknown opcodes get 4001 – the handler table `opcode` lives in `gateway`, `core` knows no opcodes |
 
 - `src/index.ts` runs the CLI without loading a bean; only to start the gateway it imports `src/Main.ts`, which
   imports **every bean file in startup order** (core → twitch → gateway → health, `HttpServer` last). A new bean file
@@ -150,6 +151,20 @@ Which layout to pick when a line is too long is not checked – keep to the rule
 `this.logger.<debug|info|success|warn|error>(MODULE, message, fields?, error?)`, and `warnThrottled(…)` (once per
 30 s per message, with a `suppressed` count) for anything that can repeat per request or event.
 
+```
+2026-11-16 19:20:01 [SUCCESS] [SESSION]    | Identified  id=2b6c3e64-… app=gp762n… conn=9a1f0c2e-…
+2026-11-16 19:20:02 [WARN]    [EVENTSUB]   | Subscribe failed  app=gp762n… type=channel.chat.message user_id=999
+{
+  "error": {"code": "HTTP_ERROR", "message": "POST api.twitch.tv/helix/eventsub/subscriptions failed with status 403",
+            "details": {"request": {"method", "url", "headers", "body"}, "response": {"status", "headers", "body"}}},
+  "context": {"app": "gp762n…", "type": "channel.chat.message", "condition": {…}},
+  "location": {"file": "EventSubSubscriptionManager.ts", "line": 69, "method": "createSubscriptions"}
+}
+```
+
+With `LOG_FORMAT=json` every line is one JSON object (`time`, `level`, `module`, `message`, `fields`, `error`, …) –
+the rules below apply to both formats.
+
 | Module   | For                                      | Module       | For                                   |
 |----------|------------------------------------------|--------------|---------------------------------------|
 | `SYSTEM` | startup, shutdown, process               | `CONDUIT`    | conduits and shards                   |
@@ -160,8 +175,9 @@ Which layout to pick when a line is too long is not checked – keep to the rule
 | `APP`    | app setup, bot user, cleanup             | `SESSION`    | IDENTIFY, RESUME, close               |
 |          |                                          | `DISPATCH`   | sending events to sessions            |
 
-- **Message:** short, without ids or values (`"Subscribe failed"`); a close code belongs in it
-  (`"Heartbeat missed, closing (4008)"`). Never JSON in the message.
+- **Message:** short, without ids or values (`"Subscribe failed"`, not `"Failed to subscribe to x for app y"`); a
+  close code belongs in it (`"Heartbeat missed, closing (4008)"`). Never JSON in the message – an object such as a
+  condition is spread into its own `key=value` fields.
 - **Fields:** the id of what the module is about comes **first** and is called `id` (client id under `APP`, conduit id
   under `CONDUIT`, subscription id under `EVENTSUB`, session id under `SESSION`, connection id under `CONNECTION`;
   under `WEBHOOK` it's `message`, the Twitch message id). Then `app` (client id), then the rest: `user`, `botUser`,
@@ -169,8 +185,12 @@ Which layout to pick when a line is too long is not checked – keep to the rule
 - **Levels:** `debug` per request, event or subscription (only with `LOG_DEBUG`; guard expensive ones with
   `isDebugEnabled()`), `info` state changes, `success` a completed action, `warn` what the gateway handles itself,
   `error` what stays broken. Many similar actions → one `info` with `count`.
-- **Errors** go along as the last argument. `ErrorReporter` (only the `Logger` uses it) builds the report and
-  redacts every secret. Own errors: `throw new MainError("MACHINE_CODE", "message")`.
+- **Errors** go along as the last argument: `this.logger.error("CONDUIT", "Could not create a conduit", {…}, error)`
+  prints the JSON block above – code, message, details (a failed request with headers, body and the response), the
+  fields as `context`, the `location`; bugs (TypeError & co.) and `LOG_DEBUG` add the `stack`. `ErrorReporter` (only
+  the `Logger` uses it) builds it and redacts every secret. Own errors: `throw new MainError("MACHINE_CODE", "…")`.
+- **Latency:** on the hot path (webhook → socket) forward first – bookkeeping (Helix calls, logging) runs after the
+  dispatch.
 - **Never log or store secrets or tokens in plain text.** The `Logger` escapes control characters of client input –
   still never log whole client payloads.
 
@@ -227,8 +247,9 @@ gateway:pending:<connectionId>                          JSON    before IDENTIFY/
 
 - Only `…Store` beans use `RedisClient`, each for its own keys. Keys only from `RedisKeys` (also in Lua: pass them as
   `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. `twitch:*` belongs to `src/twitch/`,
-  `gateway:*` to `src/gateway/`; no key is the prefix of another (`…:index`, `…:app`). A new key goes into
-  `RedisKeys`, its store, this list and the one in `CODEBASE.md`.
+  `gateway:*` to `src/gateway/`; no key is the prefix of another (sets end in `…:index`, records in `…:app`,
+  `…:session`); sessions reference their app only by `clientId`. A new key goes into `RedisKeys`, its store and this
+  list.
 - A store never touches another store's keys. An atomic operation across two stores uses the other store's `add…()`
   helper inside one transaction (`ConnectionStore.addPromotion` in `SessionStore`).
 - **Never `MULTI`/`EXEC`** – Bun shares one connection between all callers. `transaction(build)` runs the commands

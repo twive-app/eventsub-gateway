@@ -6,9 +6,9 @@ description: Folder structure and file naming of the EventSub Gateway – the na
 # Project structure
 
 Path and name of a file say what it does. How the code inside is written is in `code-conventions`, tests in
-`testing`. `.github/CODEBASE.md` is the human-readable version – when the structure, a naming rule or a suffix
-changes, update it and this skill in the same change. `test/docs/ProjectStructure.test.ts` checks that the `src/` tree
-below lists exactly the files in `src/` – a new, renamed or removed file needs its line there.
+`testing`. This skill is where the naming and structure rules live – `.github/CODEBASE.md` shows the folders and links
+here; when a folder is added or removed, update its folder tree too. `test/docs/ProjectStructure.test.ts` checks that
+the `src/` tree below lists exactly the files in `src/` – a new, renamed or removed file needs its line there.
 
 ## The naming rule
 
@@ -161,18 +161,18 @@ A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test
 
 ## Where does new code go?
 
-| I want …                      | Here                                                                                                                                                  |
-|-------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| an HTTP endpoint              | a `@Route` in a `<Prefix>…Controller` of the feature, imported in `Main.ts` before `HttpServer`                                                       |
-| a client opcode               | `GatewayProtocol.ts` + an `@OpCode` method in `GatewayHandler` – see `gateway-protocol`                                                               |
-| a dispatch event              | `GatewayDispatchEvent` in `GatewayProtocol.ts` – see `gateway-protocol`                                                                               |
-| a Twitch API call             | a method in `TwitchClient` with the types of `twitch-dev-types`                                                                                       |
-| an EventSub type or scope     | `EventSubScopeRules.ts` – see `twitch-eventsub`                                                                                                       |
-| a Redis key                   | `RedisKeys`, the owning `…Store`, the key list in `code-conventions` and `CODEBASE.md`                                                                |
-| a recurring job               | a `@Cron(…)` method on the bean that owns the job                                                                                                     |
-| startup work that needs Redis | an `@OnRedisReady()` method                                                                                                                           |
-| a health check                | a `@HealthCheck(name)` method on the bean it checks                                                                                                   |
-| a metric                      | a counter `metricsRegistry.increment(…)` where it happens; a gauge in `HealthMetricsController`                                                       |
-| a helper without state        | a plain file with a suffix from the table (static class or `as const` object)                                                                         |
-| a configuration option        | the checklist in `code-conventions` → Configuration                                                                                                   |
-| a new feature                 | a singular folder in `src/` (e.g. `src/clip/` with `ClipStore.ts`), its alias in `tsconfig.json`, its beans in `Main.ts`, the folder in `CODEBASE.md` |
+| I want …                      | Here                                                                                                                                                                                        |
+|-------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| an HTTP endpoint              | a `@Route` in a `<Prefix>…Controller` of the feature, imported in `Main.ts` before `HttpServer`                                                                                             |
+| a client opcode               | `GatewayProtocol.ts` + an `@OpCode` method in `GatewayHandler` – see `gateway-protocol`                                                                                                     |
+| a dispatch event              | `GatewayDispatchEvent` in `GatewayProtocol.ts` – see `gateway-protocol`                                                                                                                     |
+| a Twitch API call             | a method in `TwitchClient` with the types of `twitch-dev-types`                                                                                                                             |
+| an EventSub type or scope     | `EventSubScopeRules.ts` – see `twitch-eventsub`                                                                                                                                             |
+| a Redis key                   | `RedisKeys`, the owning `…Store`, the key list in `code-conventions`                                                                                                                        |
+| a recurring job               | a `@Cron(…)` method on the bean that owns the job                                                                                                                                           |
+| startup work that needs Redis | an `@OnRedisReady()` method – not `@PostConstruct`, Redis may not be up yet                                                                                                                 |
+| a health check                | a `@HealthCheck(name)` method on the bean it checks – it appears in `GET /health` under `checks.<name>`                                                                                     |
+| a metric                      | a counter `metricsRegistry.increment(name, help, labels)` where it happens (label values from a fixed set, never client input); a gauge in `HealthMetricsController` (read on every scrape) |
+| a helper without state        | a plain file with a suffix from the table (static class or `as const` object)                                                                                                               |
+| a configuration option        | the checklist in `code-conventions` → Configuration (also in `CONTRIBUTING.md`)                                                                                                             |
+| a new feature                 | a singular folder in `src/` (e.g. `src/clip/` with `ClipStore.ts`), its alias in `tsconfig.json`, its beans in `Main.ts`, the folder in the tree here and in `CODEBASE.md`                  |

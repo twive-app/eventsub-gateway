@@ -6,16 +6,17 @@ description: How the EventSub Gateway is tested with bun:test – which kind of 
 # Testing
 
 `bun run test` runs everything in `test/` without Twitch and without network. Tests follow the same code rules as
-`src/` – they are typechecked and linted (`code-conventions`). The human version is "Tests" in `.github/CODEBASE.md`.
+`src/` – they are typechecked and linted (`code-conventions`). This skill is where the test rules live;
+`.github/CODEBASE.md` → Tests only summarizes them and links here.
 
 ## Which test?
 
-| Kind        | Folder              | For                                                                                                        |
-|-------------|---------------------|------------------------------------------------------------------------------------------------------------|
-| Unit        | `test/unit/`        | one class with its rules: scope → subscriptions, validation, signatures, limits, redaction, config parsing |
-| Flow        | `test/flows/`       | the gateway as a whole against Twitch in memory: setup, grants, revocations, repairs, races                |
-| Integration | `test/integration/` | everything whose correctness lives in Redis: Lua scripts, TTLs, compare-and-set, races                     |
-| Docs        | `test/docs/`        | the docs against the code: the tables of `docs/GATEWAY.md`, the `src/` tree of `project-structure`         |
+| Kind        | Folder              | For                                                                                                                                                 |
+|-------------|---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| Unit        | `test/unit/`        | one class with its rules: scope → subscriptions, validation, signatures, limits, redaction, config parsing                                          |
+| Flow        | `test/flows/`       | the gateway as a whole against Twitch in memory: setup, grants, revocations, repairs, races                                                         |
+| Integration | `test/integration/` | everything whose correctness lives in Redis: the Lua scripts (dispatch, detach, heartbeat, `AppStore.removeInactive`), TTLs, compare-and-set, races |
+| Docs        | `test/docs/`        | the docs against the code: the tables of `docs/GATEWAY.md`, the `src/` tree of `project-structure`                                                  |
 
 - `test/unit/` and `test/integration/` mirror `src/` (`test/unit/core/proxy/ProxyService.test.ts`, one file per
   class, `describe("<Class>", …)`); flows are named by topic (`test/flows/<Topic>.test.ts`).
