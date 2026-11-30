@@ -15,6 +15,7 @@ description: How the EventSub Gateway is tested with bun:test – which kind of 
 | Unit        | `test/unit/`        | one class with its rules: scope → subscriptions, validation, signatures, limits, redaction, config parsing |
 | Flow        | `test/flows/`       | the gateway as a whole against Twitch in memory: setup, grants, revocations, repairs, races                |
 | Integration | `test/integration/` | everything whose correctness lives in Redis: Lua scripts, TTLs, compare-and-set, races                     |
+| Docs        | `test/docs/`        | the docs against the code: the tables of `docs/GATEWAY.md`, the `src/` tree of `project-structure`         |
 
 - `test/unit/` and `test/integration/` mirror `src/` (`test/unit/core/proxy/ProxyService.test.ts`, one file per
   class, `describe("<Class>", …)`); flows are named by topic (`test/flows/<Topic>.test.ts`).
@@ -114,6 +115,13 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 `TestRedis.connect()` provides `configManager`, `logger` and `redisClient` – register further beans after it.
 `redis.configure({GATEWAY_REPLAY_BUFFER_SIZE: "3"})` changes the config, `redis.raw` is a second connection to look at
 the keys directly: `redis.ttl(key)`, `redis.exists(key)`, `redis.json(key)`.
+
+## Docs tests
+
+`test/docs/GatewayDocs.test.ts` compares the opcode, close code and gateway event tables of `docs/GATEWAY.md` with
+`GatewayProtocol.ts`; `test/docs/ProjectStructure.test.ts` compares the `src/` tree of the `project-structure` skill
+with the files in `src/`; `ConfigManager.test.ts` compares `.env.example` with `envMappings`. When one fails, the code
+is right and the document is behind – update the document, never the test.
 
 ## CI
 

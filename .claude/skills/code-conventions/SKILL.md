@@ -83,9 +83,16 @@ awkward inline, add a named type or use an indexed access type (`ConfigValues["g
 
 ESLint checks double quotes, 4 spaces, `{a}` without inner spaces, at most one empty line and trailing commas on
 multiline lists – `always-multiline` also wants one **after the last argument of a wrapped call** and the last
-parameter of a wrapped signature. `bun run lint:fix` fixes those. The layout below is **not** checked – keep to it
-by hand. New and changed lines have at most 120 characters (`.editorconfig`; older code still has longer lines –
-wrap them when you touch them).
+parameter of a wrapped signature. `bun run lint:fix` fixes those.
+
+ESLint also checks the layout, but `lint:fix` can't fix it – wrap by hand:
+
+- **At most 120 characters per line** (`max-len`). A line with a string, a template literal, a regex or a URL may be
+  longer – never split a message to fit.
+- Wrapped arrays, objects and argument lists are wrapped **consistently** (all entries on one line or each on its
+  own), `&&`, `||`, `?` and `:` start the next line, the dot of a chained call starts the line.
+
+Which layout to pick when a line is too long is not checked – keep to the rules below.
 
 - **Object literals: one property per line with a trailing comma** – log fields, return values, arguments, options,
   array entries – even with a single property. Only objects of shorthand properties may stay on one line if they fit
@@ -116,7 +123,12 @@ wrap them when you touch them).
   ) continue;
   ```
 
-- An `if` with a single statement has no braces. `case` blocks get braces only when they need their own scope.
+- An `if` with a single statement has no braces.
+- `switch`: no braces around a `case` – also when it declares a variable (every name only once per `switch`); the
+  body starts on the line after `case`, and an empty line separates the cases (cases that share a body stay together).
+- A long signature: one parameter per line, `)` and the return type on their own line. A long call: one argument per
+  line – or, when a type or an expression is the reason, a named type (`type SetupRun = Promise<…>`) or a variable
+  (`const key: string = RedisKeys.twitch.app(clientId);`) first.
 - A one-line arrow callback with a statement body becomes an expression: `(): void => job.stop()`.
 - A value used once goes straight where it's used instead of into a variable, unless the name explains something.
 - Imports: Node built-ins (`node:crypto`), packages (`bun`, `zod`, `twitch-dev-types`), then the aliases.

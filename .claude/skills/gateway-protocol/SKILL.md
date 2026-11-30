@@ -128,7 +128,8 @@ changing its meaning is breaking.
 4. **Close code:** the next free number (never renumber, no gaps); decide about `sessionInvalidatingCloseCodes`.
 5. **Breaking change:** bump `GatewayProtocol.version`, keep the old version working through `?v=`, document both.
 6. New settings go into the `gateway` section of the configuration (checklist in `code-conventions`).
-7. Every change: `docs/GATEWAY.md` (tables, payload examples, close code table with the reconnect behaviour), the
+7. Every change: `docs/GATEWAY.md` (tables, payload examples, close code table with the reconnect behaviour) –
+   `test/docs/GatewayDocs.test.ts` fails when its opcode, close code or event tables don't match the code –, the
    example client when clients have to react, tests, and the *Upgrade notes* of the pull request.
 
 ## Trying it by hand

@@ -182,8 +182,9 @@ Structure.
 
 The protocol is public API: `src/gateway/GatewayProtocol.ts` and
 [`docs/GATEWAY.md`](https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md) always change together.
-New opcodes, close codes, events and fields are added – existing numbers and names never change. Update
-`examples/eventsub-gateway-client.mjs` when clients have to react, and describe it in the upgrade notes.
+New opcodes, close codes, events and fields are added – existing numbers and names never change; a test fails when
+the tables in `docs/GATEWAY.md` don't match the code. Update `examples/eventsub-gateway-client.mjs` when clients have
+to react, and describe it in the upgrade notes.
 
 ## What happens after you open a pull request
 

@@ -49,7 +49,8 @@ test/
 ├── unit/         one class at a time, same structure as src/ (unit/twitch/eventsub/EventSubScopeService.test.ts)
 ├── flows/        the gateway as a whole against TwitchMockup (setup, authorization, public subscriptions, conduit
 │                 check, Redis loss, cleanup, subscription limit, metrics)
-└── integration/  the Redis code against a real Redis, same structure as src/ – TestRedis.ts connects
+├── integration/  the Redis code against a real Redis, same structure as src/ – TestRedis.ts connects
+└── docs/         the docs against the code: the tables of docs/GATEWAY.md, the src/ tree of the project-structure skill
 ```
 
 **Unit tests** (`test/unit/`):
@@ -96,6 +97,11 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     // redis.configure({GATEWAY_REPLAY_BUFFER_SIZE: "3"}), redis.ttl(key), redis.json(key), redis.exists(key)
 });
 ```
+
+**Docs tests** (`test/docs/`): what the docs list has to match the code – the opcode, close code and gateway event
+tables in `docs/GATEWAY.md` against `GatewayProtocol.ts`, and the `src/` tree in `.claude/skills/project-structure`
+against the files in `src/`. When one fails, update the document in the same change. (`.env.example` against the
+configuration is checked by `ConfigManager.test.ts`.)
 
 ## Naming Conventions
 
@@ -223,8 +229,10 @@ Exceptions: loop variables of `for…of`/`for…in`, `catch (error)`, zod schema
 ## Formatting
 
 ESLint checks quotes, spacing and trailing commas – also after the last argument of a call or the last parameter
-when they are wrapped (`bun run lint:fix` adds them); the layout below is not checked, so keep to it by hand. A line
-has at most 120 characters.
+when they are wrapped (`bun run lint:fix` adds them). It also checks the line length – at most 120 characters; a line
+with a string, a template literal or a URL may be longer, a message is never split – and that wrapped arrays, objects
+and arguments are wrapped consistently, with `&&`, `||`, `?` and `:` at the start of the next line and the dot in front
+of a chained call. Which layout to pick when a line is too long is not checked – keep to the examples below.
 
 ```ts
 // Object literals: one property per line with a trailing comma – also log fields, return values and options,

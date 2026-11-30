@@ -7,7 +7,8 @@ description: Folder structure and file naming of the EventSub Gateway – the na
 
 Path and name of a file say what it does. How the code inside is written is in `code-conventions`, tests in
 `testing`. `.github/CODEBASE.md` is the human-readable version – when the structure, a naming rule or a suffix
-changes, update it and this skill in the same change.
+changes, update it and this skill in the same change. `test/docs/ProjectStructure.test.ts` checks that the `src/` tree
+below lists exactly the files in `src/` – a new, renamed or removed file needs its line there.
 
 ## The naming rule
 
@@ -139,7 +140,8 @@ test/
 │                                            LoggerMockup, WebSocketMockup
 ├── unit/                                    one class at a time, same tree as src/
 ├── flows/                                   the gateway as a whole against TwitchMockup (<Topic>.test.ts)
-└── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)
+├── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)
+└── docs/                                    the docs against the code (GATEWAY.md tables, this src/ tree)
 ```
 
 A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test.ts` with `describe("<Class>", …)`.
