@@ -197,6 +197,39 @@ New opcodes, close codes, events and fields are added – existing numbers and n
 4. **Release:** the maintainers release `dev` through `main` from time to time – your change is in the release notes
    of the next version.
 
+## Working with Claude and other AI tools
+
+**Yes, you may use AI** – [Claude Code](https://code.claude.com/docs) or any other assistant.
+
+**Claude Code knows the project:** [`CLAUDE.md`](https://github.com/twive-app/eventsub-gateway/blob/main/CLAUDE.md)
+is loaded in every session – what the gateway is, the commands and the hard rules. For the details, Claude reads the
+skill of the area it works in:
+
+| Skill               | Covers                                                                     |
+|---------------------|----------------------------------------------------------------------------|
+| `project-structure` | naming rule, file tree, where new code goes                                |
+| `code-conventions`  | beans, explicit types, formatting, logging, configuration, Redis           |
+| `testing`           | unit tests, flows against `TwitchMockup`, integration tests against Redis  |
+| `gateway-protocol`  | opcodes, close codes, sessions and RESUME, changing the protocol           |
+| `twitch-eventsub`   | conduits, the webhook, scope rules, subscriptions                          |
+| `build-and-release` | CLI, Docker image, compose, Pelican egg, workflows, releases               |
+
+They live in [`.claude/skills/`](https://github.com/twive-app/eventsub-gateway/tree/main/.claude/skills) and describe
+the same rules as the [Codebase Structure](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CODEBASE.md)
+– with another assistant, point it to that document and this guide. When your change alters a rule, a name or the
+structure, update `CLAUDE.md`, the skill and the Codebase Structure together. Your personal
+`.claude/settings.local.json` is ignored by git.
+
+**You stay responsible:**
+
+- You are the author of the pull request. Read every change and test it – you should be able to explain it in the
+  review.
+- Keep it small: one topic, nothing the task doesn't need. `package.json`, configs and workflows only when that is the
+  topic.
+- Never paste client secrets, tokens, your `.env` or other credentials into a prompt.
+- Tick the AI checkbox in the pull request template. It isn't held against you – it helps the review.
+  `Co-Authored-By` lines of your tool are fine.
+
 ## Getting help
 
 Stuck or unsure? Ask in your issue or pull request – there are no wrong questions. For questions about Twitch EventSub
