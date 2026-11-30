@@ -40,27 +40,27 @@ completely, and all users have to authorize it again (see [inactive apps](SETUP.
 Every frame is a JSON text message. What you send may be up to 4 KiB (`GATEWAY_MAX_PAYLOAD_SIZE`) – the frames of the
 server have no such limit, an event is as large as Twitch sent it.
 
-| Field | Type             | Description                                                  |
-|-------|------------------|--------------------------------------------------------------|
-| `op`  | integer          | [Opcode](#opcodes)                                           |
-| `d`   | any \| null      | Payload data                                                 |
-| `s`   | integer \| null  | Sequence number – only for sequenced DISPATCH events         |
-| `t`   | string \| null   | Event name – only for DISPATCH                               |
+| Field | Type            | Description                                          |
+|-------|-----------------|------------------------------------------------------|
+| `op`  | integer         | [Opcode](#opcodes)                                   |
+| `d`   | any \| null     | Payload data                                         |
+| `s`   | integer \| null | Sequence number – only for sequenced DISPATCH events |
+| `t`   | string \| null  | Event name – only for DISPATCH                       |
 
 The server always sends all four fields; you only need to send `op` and `d`.
 
 ## Opcodes
 
-| Code | Name            | Direction | Description                                               |
-|------|-----------------|-----------|-----------------------------------------------------------|
-| 0    | HELLO           | ←         | Sent right after connecting                               |
-| 1    | IDENTIFY        | →         | Start a new session                                       |
-| 2    | RESUME          | →         | Resume a disconnected session                             |
-| 3    | DISPATCH        | ←         | An event was dispatched                                   |
-| 4    | HEARTBEAT       | →         | Keep the connection alive                                 |
-| 5    | HEARTBEAT_ACK   | ←         | Acknowledges a HEARTBEAT                                  |
-| 6    | RECONNECT       | ←         | Reconnect and RESUME (e.g. the gateway restarts)          |
-| 7    | INVALID_SESSION | ←         | IDENTIFY/RESUME did not work, IDENTIFY again              |
+| Code | Name            | Direction | Description                                      |
+|------|-----------------|-----------|--------------------------------------------------|
+| 0    | HELLO           | ←         | Sent right after connecting                      |
+| 1    | IDENTIFY        | →         | Start a new session                              |
+| 2    | RESUME          | →         | Resume a disconnected session                    |
+| 3    | DISPATCH        | ←         | An event was dispatched                          |
+| 4    | HEARTBEAT       | →         | Keep the connection alive                        |
+| 5    | HEARTBEAT_ACK   | ←         | Acknowledges a HEARTBEAT                         |
+| 6    | RECONNECT       | ←         | Reconnect and RESUME (e.g. the gateway restarts) |
+| 7    | INVALID_SESSION | ←         | IDENTIFY/RESUME did not work, IDENTIFY again     |
 
 ## Connection lifecycle
 
@@ -79,11 +79,11 @@ client                                   gateway
 
 ```json
 {
-    "op": 0, 
+    "op": 0,
     "d": {
         "heartbeatInterval": 41250
-    }, 
-    "s": null, 
+    },
+    "s": null,
     "t": null
 }
 ```
@@ -97,7 +97,7 @@ resumable.
 
 ```json
 {
-    "op": 4, 
+    "op": 4,
     "d": 42
 }
 ```
@@ -230,12 +230,12 @@ Store `sessionId` and the last `s` you received – you need both to RESUME.
 Every EventSub subscription type becomes an event name: upper case, dots replaced by underscores.
 `d` is the `event` object of the EventSub notification, unchanged.
 
-| EventSub type                | Dispatch event                 |
-|------------------------------|--------------------------------|
-| `channel.chat.message`       | `CHANNEL_CHAT_MESSAGE`         |
-| `stream.online`              | `STREAM_ONLINE`                |
-| `user.authorization.grant`   | `USER_AUTHORIZATION_GRANT`     |
-| …                            | …                              |
+| EventSub type              | Dispatch event             |
+|----------------------------|----------------------------|
+| `channel.chat.message`     | `CHANNEL_CHAT_MESSAGE`     |
+| `stream.online`            | `STREAM_ONLINE`            |
+| `user.authorization.grant` | `USER_AUTHORIZATION_GRANT` |
+| …                          | …                          |
 
 Additional gateway events:
 
@@ -269,9 +269,9 @@ minutes while a client is connected (otherwise on the next IDENTIFY). A revoked
 
 #### SUBSCRIPTION_FAILED
 
-Sent to every session of your application when the gateway can't create a subscription – e.g. after a user
-authorized your application, or when the bot or the `subscriptionTypes` changed. `status` is the HTTP status Twitch answered with (`null` if
-Twitch couldn't be reached), `message` is Twitch's own error message.
+Sent to every session of your application when the gateway can't create a subscription – e.g. after a user authorized
+your application, or when the bot or the `subscriptionTypes` changed. `status` is the HTTP status Twitch answered with
+(`null` if Twitch couldn't be reached), `message` is Twitch's own error message.
 
 ```json
 {
@@ -282,7 +282,7 @@ Twitch couldn't be reached), `message` is Twitch's own error message.
     "type": "channel.chat.message",
     "version": "1",
     "condition": {
-        "broadcaster_user_id": "111", 
+        "broadcaster_user_id": "111",
         "user_id": "999"
     },
     "status": 403,
@@ -363,19 +363,19 @@ Right after RECONNECT the server closes the connection – connect again and RES
 
 ```json
 {
-    "op": 7, 
+    "op": 7,
     "d": {
-        "resumable": false, 
+        "resumable": false,
         "message": "Session not found or expired, IDENTIFY again"
-    }, 
-    "s": null, 
+    },
+    "s": null,
     "t": null
 }
 ```
 
 The server sends this when IDENTIFY or RESUME did not work (session expired, too many missed events, the application
-could not be set up, Twitch or the gateway is temporarily unavailable). `resumable` is currently always `false`. The connection
-stays open and the 30 seconds for IDENTIFY start again – wait 1–5 seconds and send a fresh IDENTIFY.
+could not be set up, Twitch or the gateway is temporarily unavailable). `resumable` is currently always `false`. The
+connection stays open and the 30 seconds for IDENTIFY start again – wait 1–5 seconds and send a fresh IDENTIFY.
 
 ## Close codes
 
@@ -448,7 +448,7 @@ give (in the order `user_id`, `type`, `status`) and checks the others itself –
       "version": "1",
       "status": "enabled",
       "condition": {
-          "broadcaster_user_id": "111", 
+          "broadcaster_user_id": "111",
           "user_id": "999"
       },
       "cost": 0,
@@ -483,16 +483,16 @@ curl -u "<client id>:<client secret>" -H "Content-Type: application/json" \
   https://api.example.com/twitch/subscriptions
 ```
 
-| Type                         | Version | Condition                                                     |
-|------------------------------|---------|---------------------------------------------------------------|
-| `stream.online`              | 1       | `broadcaster_user_id`                                         |
-| `stream.offline`             | 1       | `broadcaster_user_id`                                         |
-| `channel.update`             | 2       | `broadcaster_user_id`                                         |
-| `channel.raid`               | 1       | `from_broadcaster_user_id` **or** `to_broadcaster_user_id`    |
-| `channel.shared_chat.begin`  | 1       | `broadcaster_user_id`                                         |
-| `channel.shared_chat.update` | 1       | `broadcaster_user_id`                                         |
-| `channel.shared_chat.end`    | 1       | `broadcaster_user_id`                                         |
-| `user.update`                | 1       | `user_id`                                                     |
+| Type                         | Version | Condition                                                  |
+|------------------------------|---------|------------------------------------------------------------|
+| `stream.online`              | 1       | `broadcaster_user_id`                                      |
+| `stream.offline`             | 1       | `broadcaster_user_id`                                      |
+| `channel.update`             | 2       | `broadcaster_user_id`                                      |
+| `channel.raid`               | 1       | `from_broadcaster_user_id` **or** `to_broadcaster_user_id` |
+| `channel.shared_chat.begin`  | 1       | `broadcaster_user_id`                                      |
+| `channel.shared_chat.update` | 1       | `broadcaster_user_id`                                      |
+| `channel.shared_chat.end`    | 1       | `broadcaster_user_id`                                      |
+| `user.update`                | 1       | `user_id`                                                  |
 
 `version` is optional. The events arrive like every other one as DISPATCH (e.g. `STREAM_ONLINE`), on every session of
 your application. The gateway remembers what you subscribed to and creates it again whenever it needs a new conduit.
@@ -516,12 +516,12 @@ curl -u "<client id>:<client secret>" -X DELETE -H "Content-Type: application/js
 ```
 
 `204` = done (if the broadcaster authorized your application and the type is in your `subscriptionTypes`, the gateway
-keeps its `stream.online` – you'd get it anyway), `404` = you never subscribed to it this way. A subscription Twitch revokes (e.g. because the user was deleted)
-arrives as `SUBSCRIPTION_REVOKED` and is forgotten – subscribe again if you still need it.
+keeps its `stream.online` – you'd get it anyway), `404` = you never subscribed to it this way. A subscription Twitch
+revokes (e.g. because the user was deleted) arrives as `SUBSCRIPTION_REVOKED` and is forgotten – subscribe again if you
+still need it.
 
 ## Example client
 
-See [`examples/eventsub-gateway-client.mjs`](../examples/eventsub-gateway-client.mjs) for a complete client without
-dependencies:
-heartbeats with a check for a missing HEARTBEAT_ACK, automatic RESUME (also after RECONNECT and a gap in `s`),
-reconnecting with backoff and the app access token from READY and RESUMED.
+[`examples/eventsub-gateway-client.mjs`](../examples/eventsub-gateway-client.mjs) is a complete client without
+dependencies: heartbeats with a check for a missing HEARTBEAT_ACK, automatic RESUME (also after RECONNECT and a gap in
+`s`), reconnecting with backoff and the app access token from READY and RESUMED.

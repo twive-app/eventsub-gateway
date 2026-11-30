@@ -34,7 +34,8 @@ Redis is never public.
 
 ## 2. Requirements
 
-- A server with **Docker** and Docker Compose v2 – or Linux (x64 or arm64, glibc) for the [standalone executable](#8-without-docker).
+- A server with **Docker** and Docker Compose v2 – or Linux (x64 or arm64, glibc) for the
+  [standalone executable](#8-without-docker).
 - A **domain** (or two subdomains) pointing to the server, and a reverse proxy with TLS – e.g. Caddy, Nginx or Nginx
   Proxy Manager. Only trying it, or developing an app? On [your own computer](#on-your-own-computer) a tunnel replaces
   the server, the domain and the proxy.
@@ -124,11 +125,11 @@ reverse proxy:
    without a tunnel, as it sends its test events straight to the URL you give it.
 
 Does your tunnel get a new URL on every start (like the cloudflared quick tunnel)? Put the new one in `.env` and
-recreate the gateway with `docker compose up -d --force-recreate eventsub-gateway`. The gateway points each app's conduit to
-the new URL on its next IDENTIFY, or at the latest with the conduit check within 5 minutes.
+recreate the gateway with `docker compose up -d --force-recreate eventsub-gateway`. The gateway points each app's
+conduit to the new URL on its next IDENTIFY, or at the latest with the conduit check within 5 minutes.
 
 To run the gateway from source instead (`bun run dev`), see the
-[Contributing Guide](../.github/CONTRIBUTING.md#development-environment-setup).
+[Contributing Guide](../.github/CONTRIBUTING.md#set-up-the-project).
 
 ## 5. Reverse proxy and TLS
 
@@ -323,7 +324,8 @@ use, however long it lasts):
    creates a new conduit and subscribes to everything again. Only users who authorize the app **while** it is
    inactive are missed (there is no `user.authorization.grant` without a conduit) – they have to authorize it again.
 2. **After `GATEWAY_APP_RETENTION_DAYS` (default 180):** the app is removed from Redis completely – record, token,
-   authorized users and the subscriptions it requested for other channels. A later IDENTIFY starts from scratch, and **all** its users have to authorize it again.
+   authorized users and the subscriptions it requested for other channels. A later IDENTIFY starts from scratch, and
+   **all** its users have to authorize it again.
 
 The gateway needs a valid app access token to delete a conduit. If it has none, it refuses the app's webhooks (`410`)
 instead; Twitch then disables the conduit's shard and deletes the conduit itself after 72 hours. `0` turns either
@@ -460,7 +462,7 @@ The Redis check is a real `PING` (1 s timeout); the gateway check tells whether 
   "uptime": 123,
   "checks": {
     "redis": {
-        "ok": true, 
+        "ok": true,
         "latencyMs": 2
     },
     "gateway": {
@@ -468,9 +470,9 @@ The Redis check is a real `PING` (1 s timeout); the gateway check tells whether 
     }
   },
   "gateway": {
-      "connections": 3, 
-      "sessions": 5, 
-      "applications": 2, 
+      "connections": 3,
+      "sessions": 5,
+      "applications": 2,
       "applicationsNearLimit": 0
   }
 }
@@ -608,7 +610,8 @@ update URL.
    gateway must be able to reach it from its container (with a Redis server in the same panel: the IP of its
    allocation, not `localhost`).
 3. **Two allocations:** the **primary** allocation is the HTTP port (webhook callback, `/twitch/subscriptions`,
-   `GET /health` – the gateway reads it as `SERVER_PORT`). Add a **second** allocation and enter its port as *WebSocket port* (`GATEWAY_PORT`).
+   `GET /health` – the gateway reads it as `SERVER_PORT`). Add a **second** allocation and enter its port as *WebSocket
+   port* (`GATEWAY_PORT`).
 4. **Webhook:** set *Webhook callback URL* and *Webhook secret* ([section 3](#3-webhook-secret)).
 5. **Reverse proxy and TLS** in front of both allocations as in [section 5](#5-reverse-proxy-and-tls) – the panel
    publishes them as plain HTTP/WS. Set *Trusted proxies* to the address your proxy connects from

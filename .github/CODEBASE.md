@@ -29,12 +29,12 @@ The file names follow the [naming conventions](#naming-conventions) – they say
 comment says the rest. That's why only the folders are listed here.
 
 `src/index.ts` handles the CLI commands first and imports nothing of the gateway for them – `healthcheck` runs every
-30 s in Docker and stays a tiny process. Only to start the gateway it imports `src/Main.ts`, which imports every bean
-file **in startup order** (core → twitch → gateway → health) and declares `Main` with `@MainClass()`, which starts the
-lifecycle. A new bean file must be added to the imports in `Main.ts`. A value import of a bean file elsewhere loads it
-earlier and moves its `@PostConstruct` forward – shared helpers therefore live in files without a bean (e.g.
-`HttpErrorResponse`); a test makes sure `HttpServer` still starts last. A failing `@PostConstruct` stops the startup through
-`ProcessManager.shutdown()`, so the shutdown hooks close what already started.
+30 seconds in Docker and stays a tiny process. Only to start the gateway it imports `src/Main.ts`, which imports every
+bean file **in startup order** (core → twitch → gateway → health) and declares `Main` with `@MainClass()`, which starts
+the lifecycle. A new bean file must be added to the imports in `Main.ts`. A value import of a bean file elsewhere loads
+it earlier and moves its `@PostConstruct` forward – shared helpers therefore live in files without a bean (e.g.
+`HttpErrorResponse`); a test makes sure `HttpServer` still starts last. A failing `@PostConstruct` stops the startup
+through `ProcessManager.shutdown()`, so the shutdown hooks close what already started.
 
 ## Tests
 
@@ -62,13 +62,13 @@ test/
   everywhere.
 - Time-dependent code with `setSystemTime()` from `bun:test`, never real waiting.
 
-**Flows** (`test/flows/`): `TwitchMockup` is Twitch in memory – token, conduits, shards, subscriptions,
-authorizations, with Twitch's rules (409 duplicate, 403 without authorization, cost and 429, deleting a conduit deletes
-its subscriptions). It replaces `fetch` and sends signed webhooks to the gateway: the shard challenge,
-`twitch.authorize()` (grant), `twitch.revoke()`, `twitch.emit()` (notification). `twitch.failNext(route, status)`
-injects errors, `twitch.requests` counts calls, `twitch.interruptAfter(route, action)` lets something happen
-between two steps of the gateway – how races are reproduced (e.g. a revoke while a restore runs). `GatewayMockup` wires fresh beans against it – everything that talks
-to Twitch is real; the stores run on `RedisClientMockup`, dispatches and sessions are recorded.
+**Flows** (`test/flows/`): `TwitchMockup` is Twitch in memory – token, conduits, shards, subscriptions, authorizations,
+with Twitch's rules (409 duplicate, 403 without authorization, cost and 429, deleting a conduit deletes its
+subscriptions). It replaces `fetch` and sends signed webhooks to the gateway: the shard challenge, `twitch.authorize()`
+(grant), `twitch.revoke()`, `twitch.emit()` (notification). `twitch.failNext(route, status)` injects errors,
+`twitch.requests` counts calls, `twitch.interruptAfter(route, action)` lets something happen between two steps of the
+gateway – how races are reproduced (e.g. a revoke while a restore runs). `GatewayMockup` wires fresh beans against it –
+everything that talks to Twitch is real; the stores run on `RedisClientMockup`, dispatches and sessions are recorded.
 
 ```ts
 const gateway: GatewayMockup = new GatewayMockup();
@@ -161,8 +161,8 @@ Files without `@Bean` – nothing is injected into them, they are imported direc
 ## Dependency Rules
 
 - `core` imports nothing from `twitch`, `gateway` or `health`.
-- Between the feature folders (`twitch`, `gateway`, `health`) only `import type` + `@Autowired` – this keeps the module graph free of cycles.
-  `gateway/GatewayProtocol.ts` is the exception: it may be imported from anywhere.
+- Between the feature folders (`twitch`, `gateway`, `health`) only `import type` + `@Autowired` – this keeps the module
+  graph free of cycles. `gateway/GatewayProtocol.ts` is the exception: it may be imported from anywhere.
 - **Redis only in `…Store` classes**, **Twitch HTTP only in `TwitchClient`**, `process.env` only in `ConfigManager`.
 - Events reach clients only through `SessionDispatcher.dispatch(clientId, eventName, data)`.
 
@@ -358,7 +358,7 @@ ones there instead of declaring them locally. To support a new subscription type
    `test/unit/twitch/eventsub/EventSubScopeService.test.ts`.
 2. Take the highest version Twitch offers – `beta` if the type exists only as beta. A version bump of a type that is
    already subscribed is a breaking change for clients (the event changes), so document it.
-3. Special handling goes into `EventSubMessageHandler`. Nothing to do for a new Twitch event otherwise – every EventSub type
-   is forwarded automatically (`channel.chat.message` → `CHANNEL_CHAT_MESSAGE`).
+3. Special handling goes into `EventSubMessageHandler`. Nothing to do for a new Twitch event otherwise – every EventSub
+   type is forwarded automatically (`channel.chat.message` → `CHANNEL_CHAT_MESSAGE`).
 
 Subscriptions are compared by **type + version + condition**, never by type alone.
