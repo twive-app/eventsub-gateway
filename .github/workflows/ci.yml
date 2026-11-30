@@ -41,7 +41,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
 
       # The version comes from the release tag – the workflows write it into package.json while building.
       - name: Placeholder version
@@ -52,7 +52,7 @@ jobs:
           fi
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
 
@@ -95,10 +95,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
 
       - name: Dependency review
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        uses: actions/dependency-review-action@v5.0.1
         with:
           fail-on-severity: high
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
@@ -117,12 +117,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
 
@@ -148,7 +148,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -224,9 +224,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
 
@@ -242,8 +242,8 @@ jobs:
       # The arm64 binary runs emulated – only this smoke test needs QEMU, the Docker image is cross-compiled.
       - name: Set up QEMU
         if: matrix.arch == 'arm64'
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      # Runs the binary in the runtime base image of the Docker image: --version, start, healthcheck, SIGTERM.
+        uses: docker/setup-qemu-action@v4
+      # Runs the binary in the runtime base image of the Docker image: --version, start, health check, SIGTERM.
       - name: Smoke test
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -274,14 +274,14 @@ jobs:
           docker logs gateway 2>&1 | grep -q "All shutdown hooks completed"
 
       - name: Upload binary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: eventsub-gateway-linux-${{ matrix.arch }}
           path: dist/eventsub-gateway-linux-${{ matrix.arch }}
           retention-days: 7
 
   # The one check to require in the branch rulesets: green when both binaries built or the build was not needed,
-  # red when a build failed or was cancelled.
+  # red when a build failed or was canceled.
   result:
     name: Build
 

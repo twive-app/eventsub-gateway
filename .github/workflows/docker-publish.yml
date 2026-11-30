@@ -56,7 +56,7 @@ jobs:
           echo "tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Code checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.release_info.outputs.tag || github.ref }}
           fetch-depth: 0  # dev images name the latest release tag in their version
@@ -94,7 +94,7 @@ jobs:
 
       - name: Docker metadata
         id: docker_meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: |
@@ -114,9 +114,9 @@ jobs:
 
       # No QEMU: the Dockerfile cross-compiles on the build platform and the runtime stage has no RUN instructions.
       - name: Setup Docker buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@v4
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.repository_owner }}
@@ -125,7 +125,7 @@ jobs:
       # sbom/provenance: attestations inside the image index (`docker buildx imagetools inspect --format '{{json .SBOM}}'`).
       - name: Build and Push (tag)
         id: build_tag
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7
         if: "(github.event_name == 'release' && github.event.action == 'published') || github.event_name == 'schedule'"
         with:
           context: .
@@ -144,7 +144,7 @@ jobs:
 
       - name: Build and Push (branch)
         id: build_branch
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@v7
         if: "github.event_name == 'push'"
         with:
           context: .
@@ -164,7 +164,7 @@ jobs:
       # Signed build provenance in GitHub's attestation store (not in the registry, so cleanup-images.yaml can't remove
       # it): gh attestation verify oci://ghcr.io/twive-app/eventsub-gateway:<tag> --owner twive-app
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build_tag.outputs.digest || steps.build_branch.outputs.digest }}
@@ -173,7 +173,7 @@ jobs:
       # Known vulnerabilities of the runtime image (the distroless base) – reported in the Security tab, not blocking:
       # the weekly rebuild picks up fixed base images.
       - name: Scan the image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         env:
           TRIVY_USERNAME: ${{ github.repository_owner }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
@@ -185,7 +185,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "0"
       - name: Upload the scan results
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy.sarif
           category: container-image
