@@ -22,6 +22,8 @@ let controller: EventSubWebhookController;
 let handled: string[];
 let delivered: Set<string>;
 let conduitId: string | null;
+// What AppStore has in memory – undefined = nothing cached, Redis is read.
+let cachedConduitId: string | null | undefined;
 let logger: LoggerMockup;
 
 /** A webhook request as Twitch sends it, signed with the given secret. */
@@ -53,7 +55,11 @@ beforeEach((): void => {
     provideBean("configManager", new ConfigManagerMockup());
     logger = new LoggerMockup();
     provideBean("logger", logger);
-    provideBean("appStore", {getConduitId: async (): Promise<string | null> => conduitId});
+    cachedConduitId = undefined;
+    provideBean("appStore", {
+        getConduitId: async (_clientId: string, fresh: boolean = false): Promise<string | null> =>
+            fresh || cachedConduitId === undefined ? conduitId : cachedConduitId,
+    });
     provideBean("eventSubWebhookStore", {
         markFirstDelivery: async (messageId: string): Promise<boolean> => {
             if (delivered.has(messageId)) return false;
@@ -127,6 +133,14 @@ describe("EventSubWebhookController", (): void => {
         conduitId = null;
         expect((await controller.handleCallback(webhook({messageId: "m-2"}))).status).toBe(410);
         expect(delivered.has("m-2")).toBe(false);
+    });
+
+    test("a conduit another instance set up after this one cached \"none\" is read from Redis – no 410", async (): Promise<void> => {
+        cachedConduitId = null;
+        conduitId = "conduit-2";
+
+        expect((await controller.handleCallback(webhook({messageId: "m-3"}))).status).toBe(204);
+        expect(handled).toEqual([`notification:${clientId}`]);
     });
 
     test("a revocation is handed to the handler", async (): Promise<void> => {

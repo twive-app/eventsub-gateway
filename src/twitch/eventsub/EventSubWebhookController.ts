@@ -248,7 +248,10 @@ export class EventSubWebhookController {
      */
     private async hasNoConduit(clientId: string): Promise<boolean> {
         try {
-            return await this.appStore.getConduitId(clientId) === null;
+            // The cached id answers the usual case. "None" is read again – another instance may have set up a conduit
+            // since, and a 410 for it would make Twitch disable its shard.
+            return await this.appStore.getConduitId(clientId) === null
+                && await this.appStore.getConduitId(clientId, true) === null;
         } catch (error) {
             // Rather delivered than refused.
             this.logger.warnThrottled("WEBHOOK", "Could not check the conduit of an app, accepting its message", {
