@@ -1,0 +1,48 @@
+import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import type {RedisClient} from "@core/redis/RedisClient.ts";
+import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
+import {RedisKeys} from "@core/redis/RedisKeys.ts";
+
+/** The sign of life an instance keeps in Redis. */
+export interface InstanceAlive {
+    instanceId: string;
+    startedAt: number;
+}
+
+/** Owns the instance keys in Redis: one sign of life per running instance, expiring unless it is renewed. */
+@Bean()
+export class InstanceStore {
+    @Autowired()
+    private redisClient!: RedisClient;
+
+    /** Writes (or renews) the sign of life of an instance – it expires after `ttlMs` unless renewed. */
+    public async markAlive(alive: InstanceAlive, ttlMs: number): Promise<void> {
+        await this.redisClient.transaction((multi: RedisClientTransaction): void => {
+            multi.set(RedisKeys.cluster.instanceAlive(alive.instanceId), JSON.stringify(alive), {
+                expiration: {
+                    type: "PX",
+                    value: ttlMs,
+                },
+            });
+        });
+    }
+
+    /** Deletes the sign of life of an instance (shutdown). */
+    public async remove(instanceId: string): Promise<void> {
+        await this.redisClient.transaction((multi: RedisClientTransaction): void => {
+            multi.del(RedisKeys.cluster.instanceAlive(instanceId));
+        });
+    }
+
+    /** The instances among `instanceIds` whose sign of life still exists, in one round trip. */
+    public async getAlive(instanceIds: string[]): Promise<Set<string>> {
+        if (instanceIds.length === 0) return new Set<string>();
+
+        const replies: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
+            for (const instanceId of instanceIds) multi.exists(RedisKeys.cluster.instanceAlive(instanceId));
+        });
+        return new Set<string>(instanceIds.filter((_instanceId: string, index: number): boolean =>
+            Number(replies[index]) > 0,
+        ));
+    }
+}

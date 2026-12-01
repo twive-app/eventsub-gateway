@@ -49,7 +49,8 @@ handler tables, events); the decorators in `core/bean/BeanDecorators.ts` only ha
 - **Constructors are free of side effects and never use other beans** – put that work into `@PostConstruct()`.
 - A failing `@PostConstruct` stops the startup through `ProcessManager.shutdown()`, so the shutdown hooks close what
   already started. A `@PostConstruct` must never wait forever.
-- Shutdown order today: health push 1, gateway 10, HTTP 20, webhook processing 30, Redis 100.
+- Shutdown order today: health push 1, gateway 10, HTTP 20, webhook processing 30, sign of life of the instance 90,
+  Redis 100.
 - Recurring work is always a `@Cron` – never `setInterval`.
 
 ## Explicit types (checked by ESLint)
@@ -165,15 +166,15 @@ Which layout to pick when a line is too long is not checked – keep to the rule
 With `LOG_FORMAT=json` every line is one JSON object (`time`, `level`, `module`, `message`, `fields`, `error`, …) –
 the rules below apply to both formats.
 
-| Module   | For                                      | Module       | For                                   |
-|----------|------------------------------------------|--------------|---------------------------------------|
-| `SYSTEM` | startup, shutdown, process               | `CONDUIT`    | conduits and shards                   |
-| `REDIS`  | the Redis connection                     | `EVENTSUB`   | subscriptions, limits, authorizations |
-| `HTTP`   | HTTP server and routes                   | `WEBHOOK`    | incoming Twitch messages              |
-| `HEALTH` | health push                              | `GATEWAY`    | the WebSocket server                  |
-| `AUTH`   | credentials, app tokens, blocked clients | `CONNECTION` | sockets, heartbeats, timeouts         |
-| `APP`    | app setup, bot user, cleanup             | `SESSION`    | IDENTIFY, RESUME, close               |
-|          |                                          | `DISPATCH`   | sending events to sessions            |
+| Module    | For                                      | Module       | For                                   |
+|-----------|------------------------------------------|--------------|---------------------------------------|
+| `SYSTEM`  | startup, shutdown, process               | `CONDUIT`    | conduits and shards                   |
+| `REDIS`   | the Redis connection                     | `EVENTSUB`   | subscriptions, limits, authorizations |
+| `HTTP`    | HTTP server and routes                   | `WEBHOOK`    | incoming Twitch messages              |
+| `HEALTH`  | health push                              | `GATEWAY`    | the WebSocket server                  |
+| `AUTH`    | credentials, app tokens, blocked clients | `CONNECTION` | sockets, heartbeats, timeouts         |
+| `APP`     | app setup, bot user, cleanup             | `SESSION`    | IDENTIFY, RESUME, close               |
+| `CLUSTER` | instance id, sign of life, locks         | `DISPATCH`   | sending events to sessions            |
 
 - **Message:** short, without ids or values (`"Subscribe failed"`, not `"Failed to subscribe to x for app y"`); a
   close code belongs in it (`"Heartbeat missed, closing (4008)"`). Never JSON in the message – an object such as a
@@ -231,11 +232,14 @@ Redis is the only datastore, with exactly one gateway instance per Redis databas
 serialised or concerns an open socket (`ConnectionRegistry`) plus per-process caches and counters.
 
 ```
+cluster:instances:<instanceId>:alive                    JSON    sign of life of an instance (TTL) InstanceStore
+cluster:locks:<name…>:lock                              STRING  token of the lock holder (TTL)    LockStore
 twitch:apps:index                                       SET     all client ids                    AppStore
 twitch:apps:<clientId>:app                              JSON    app (conduit, bot, types, flags)  AppStore
 twitch:apps:<clientId>:token                            JSON    app access token (TTL)            AppStore
 twitch:apps:<clientId>:users                            SET     authorized user ids               AppStore
 twitch:apps:<clientId>:public                           HASH    requested public subscriptions    AppStore
+twitch:apps:<clientId>:revocations:<userId>             STRING  when the user revoked (TTL 1 h)   AppStore
 twitch:eventsub:messages:<messageId>                    STRING  webhook de-duplication (TTL)      EventSubWebhookStore
 gateway:apps:<clientId>:sessions:index                  SET     session ids of the app            SessionStore
 gateway:apps:<clientId>:sessions:<sessionId>:session    JSON    session                           SessionStore
@@ -246,10 +250,10 @@ gateway:pending:<connectionId>                          JSON    before IDENTIFY/
 ```
 
 - Only `…Store` beans use `RedisClient`, each for its own keys. Keys only from `RedisKeys` (also in Lua: pass them as
-  `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. `twitch:*` belongs to `src/twitch/`,
-  `gateway:*` to `src/gateway/`; no key is the prefix of another (sets end in `…:index`, records in `…:app`,
-  `…:session`); sessions reference their app only by `clientId`. A new key goes into `RedisKeys`, its store and this
-  list.
+  `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. `cluster:*` belongs to `src/core/` (instances,
+  locks), `twitch:*` to `src/twitch/`, `gateway:*` to `src/gateway/`; no key is the prefix of another (sets end in
+  `…:index`, records in `…:app`, `…:session`); sessions reference their app only by `clientId`. A new key goes into
+  `RedisKeys`, its store and this list.
 - A store never touches another store's keys. An atomic operation across two stores uses the other store's `add…()`
   helper inside one transaction (`ConnectionStore.addPromotion` in `SessionStore`).
 - **Never `MULTI`/`EXEC`** – Bun shares one connection between all callers. `transaction(build)` runs the commands
@@ -258,3 +262,12 @@ gateway:pending:<connectionId>                          JSON    before IDENTIFY/
 - Commands fail fast while Redis is down. Never drop state silently: abort and let the caller answer (IDENTIFY or
   RESUME → INVALID_SESSION). Only caches may degrade (webhook de-duplication → process anyway).
 - Lua may decode JSON with `cjson` but must not re-encode values that contain arrays (an empty array becomes `{}`).
+- **Work that may run only once at a time in the whole cluster takes a lock – never an in-memory lock alone.** Every
+  instance on the same database counts (each process has its own `InstanceManager.instanceId`). `LockService`:
+  `tryRun(name, task, holdMs)` skips when another instance holds the lock – for `@Cron` jobs that run once per
+  cluster, with `holdMs` so an instance whose clock is a little behind doesn't run the job again; `run(name, task)`
+  waits until it is free – for work that must run one after another (setup of an app, one user's subscriptions). A
+  map of running promises may stay in front of the lock, so callers in the same process share one run
+  (`AppSetupService.setupLocks`). Lock names are lists (`["apps", clientId, "setup"]`), `RedisKeys.cluster.lock()`
+  makes the key. Locks are taken in one order – app (setup, reconcile) before user – and never the other way round.
+  A `@Cron` that only concerns this process (its sockets, its caches) takes no lock; say so in a comment.

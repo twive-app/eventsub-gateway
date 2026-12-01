@@ -6,7 +6,9 @@ beforeEach((): void => {
     RedisKeys.setPrefix("");
 });
 
-test("keys start with twitch: and gateway: without a prefix", (): void => {
+test("keys start with cluster:, twitch: and gateway: without a prefix", (): void => {
+    expect(RedisKeys.cluster.instanceAlive("i1")).toBe("cluster:instances:i1:alive");
+    expect(RedisKeys.cluster.lock(["apps", "abc", "setup"])).toBe("cluster:locks:apps:abc:setup:lock");
     expect(RedisKeys.twitch.app("abc")).toBe("twitch:apps:abc:app");
     expect(RedisKeys.gateway.session("abc", "s1")).toBe("gateway:apps:abc:sessions:s1:session");
 });
@@ -24,6 +26,11 @@ test("no key is the prefix of another key of the same app", (): void => {
         RedisKeys.twitch.appToken("abc"),
         RedisKeys.twitch.appUsers("abc"),
         RedisKeys.twitch.appPublicSubscriptions("abc"),
+        RedisKeys.twitch.appRevocation("abc", "11"),
+        RedisKeys.twitch.appRevocation("abc", "111"),
+        RedisKeys.cluster.lock(["apps", "abc", "setup"]),
+        RedisKeys.cluster.lock(["apps", "abc", "users", "11"]),
+        RedisKeys.cluster.lock(["apps", "abc", "users", "111"]),
         RedisKeys.gateway.sessionsIndex("abc"),
         RedisKeys.gateway.session("abc", "s1"),
         RedisKeys.gateway.sessionSeq("abc", "s1"),

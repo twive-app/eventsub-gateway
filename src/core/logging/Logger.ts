@@ -12,6 +12,7 @@ export type LogFields = Record<string, unknown>;
 export enum LogModule {
     SYSTEM = "#3b26f6",
     REDIS = "#e74c3c",
+    CLUSTER = "#20c997",
     HTTP = "#b9ff4f",
     HEALTH = "#69db7c",
     AUTH = "#4dabf7",

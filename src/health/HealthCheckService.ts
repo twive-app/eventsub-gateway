@@ -1,5 +1,6 @@
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import {BeanManager, type HealthCheckResult, type ServerHealthCheck} from "@core/bean/BeanManager.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {ConnectionRegistry} from "@gateway/connection/ConnectionRegistry.ts";
 import type {GatewayStats, SessionStore} from "@gateway/session/SessionStore.ts";
 import type {AppStore} from "@twitch/app/AppStore.ts";
@@ -13,6 +14,8 @@ export type HealthCheckStatus = {ok: boolean} & Record<string, unknown>;
 export interface HealthStatus {
     status: "ok" | "degraded";
     version: string;
+    // The instance that answered – every process has its own (InstanceManager).
+    instanceId: string;
     uptime: number;
     // Every @HealthCheck by name – redis (RedisClient), gateway (GatewayServer).
     checks: Record<string, HealthCheckStatus>;
@@ -46,6 +49,9 @@ export class HealthCheckService {
 
     @Autowired()
     private eventSubLimitService!: EventSubLimitService;
+
+    @Autowired()
+    private instanceManager!: InstanceManager;
 
     /** Every @HealthCheck at once, plus the stats while Redis answers. */
     public async check(): Promise<HealthCheck> {
@@ -88,6 +94,7 @@ export class HealthCheckService {
             status: {
                 status: failures.length === 0 ? "ok" : "degraded",
                 version: packageJson.version,
+                instanceId: this.instanceManager.instanceId,
                 uptime: Math.round(process.uptime()),
                 checks,
                 gateway: {

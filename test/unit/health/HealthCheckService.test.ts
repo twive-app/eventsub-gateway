@@ -29,6 +29,7 @@ beforeEach((): void => {
     });
     provideBean("connectionRegistry", {size: (): number => 3});
     provideBean("eventSubLimitService", {countNearLimit: (): number => 0});
+    provideBean("instanceManager", {instanceId: "instance-1"});
 });
 
 describe("HealthCheckService", (): void => {
@@ -37,6 +38,7 @@ describe("HealthCheckService", (): void => {
 
         expect(health.healthy).toBe(true);
         expect(health.status.status).toBe("ok");
+        expect(health.status.instanceId).toBe("instance-1");
         expect(health.status.checks).toMatchObject({redis: {ok: true, latencyMs: 1.5}, gateway: {ok: true}});
         expect(health.status.gateway).toEqual({connections: 3, sessions: 2, applications: 1, applicationsNearLimit: 0});
     });

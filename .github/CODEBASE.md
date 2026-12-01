@@ -25,7 +25,7 @@ src/
 ├── index.ts           entry point: the CLI commands (healthcheck, --version), then imports Main.ts
 ├── Main.ts            every bean file in startup order; Main starts the lifecycle
 ├── core/              framework and infrastructure, knows no feature: bean (the DI container), config, error, http,
-│                      logging, metrics, process, proxy, redis
+│                      instance (id and sign of life), lock (locks on Redis), logging, metrics, process, proxy, redis
 ├── twitch/            everything that talks to Twitch – TwitchClient makes every Helix/OAuth call
 │   ├── app/           applications: credentials and tokens, setup, bot user, conduit check, token renewal, cleanup
 │   └── eventsub/      webhook, conduit, subscriptions (per user and public), scope rules, subscription limit
@@ -106,8 +106,8 @@ Redis (`TEST_REDIS_URL`, see the Contributing Guide).
 ```
 test/
 ├── helpers.ts    loadConfig(), provideBean(); registers a MetricsRegistry every test can count with
-├── mockups/      stand-ins: TwitchMockup, RedisClientMockup, GatewayMockup, ConfigManagerMockup, LoggerMockup,
-│                 WebSocketMockup
+├── mockups/      stand-ins: TwitchMockup, RedisClientMockup, LockStoreMockup, GatewayMockup, ConfigManagerMockup,
+│                 LoggerMockup, WebSocketMockup
 ├── unit/         one class at a time, same structure as src/ (unit/twitch/eventsub/EventSubScopeService.test.ts)
 ├── flows/        the gateway as a whole against TwitchMockup (setup, authorization, public subscriptions, conduit
 │                 check, Redis loss, cleanup, subscription limit, metrics)

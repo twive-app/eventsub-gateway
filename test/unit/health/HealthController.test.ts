@@ -12,6 +12,7 @@ function controller(healthy: boolean): HealthController {
             status: {
                 status: healthy ? "ok" : "degraded",
                 version: "1.2.3",
+                instanceId: "instance-1",
                 uptime: 1,
                 checks: {redis: {ok: healthy}, gateway: {ok: true}},
                 gateway: {connections: 0, sessions: null, applications: null, applicationsNearLimit: 0},

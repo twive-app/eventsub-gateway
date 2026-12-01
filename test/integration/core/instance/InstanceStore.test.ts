@@ -1,0 +1,40 @@
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import {InstanceStore} from "@core/instance/InstanceStore.ts";
+import {RedisKeys} from "@core/redis/RedisKeys.ts";
+import {TestRedis} from "../../TestRedis.ts";
+
+describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void => {
+    let redis: TestRedis;
+    let instances: InstanceStore;
+
+    beforeAll(async (): Promise<void> => {
+        redis = await TestRedis.connect();
+    });
+
+    beforeEach((): void => {
+        redis.reset();
+        instances = new InstanceStore();
+    });
+
+    afterEach(async (): Promise<void> => await redis.clear());
+    afterAll(async (): Promise<void> => await redis.close());
+
+    test("the sign of life is stored with its TTL, a renewal resets it", async (): Promise<void> => {
+        await instances.markAlive({instanceId: "i1", startedAt: 1}, 1000);
+        await instances.markAlive({instanceId: "i1", startedAt: 1}, 15000);
+
+        expect(await redis.json(RedisKeys.cluster.instanceAlive("i1"))).toEqual({instanceId: "i1", startedAt: 1});
+        expect(await redis.ttl(RedisKeys.cluster.instanceAlive("i1"))).toBeGreaterThan(14000);
+    });
+
+    test("getAlive returns only the instances whose sign of life still exists", async (): Promise<void> => {
+        await instances.markAlive({instanceId: "alive", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "stopped", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "crashed", startedAt: 1}, 50);
+        await instances.remove("stopped");
+        await Bun.sleep(80);
+
+        expect([...await instances.getAlive(["alive", "stopped", "crashed", "never"])]).toEqual(["alive"]);
+        expect(await instances.getAlive([])).toEqual(new Set<string>());
+    });
+});

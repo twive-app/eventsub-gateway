@@ -17,6 +17,7 @@ function healthCheck(): HealthCheck {
         status: {
             status: healthy ? "ok" : "degraded",
             version: "1.2.3",
+            instanceId: "instance-1",
             uptime: 1,
             checks: {redis: healthy ? {ok: true, latencyMs: 0.7} : {ok: false, latencyMs: null}, gateway: {ok: true}},
             gateway: {connections: 0, sessions: 0, applications: 0, applicationsNearLimit: 0},

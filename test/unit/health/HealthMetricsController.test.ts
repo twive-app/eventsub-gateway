@@ -20,6 +20,7 @@ function controller(metricsToken: string | null = token): HealthMetricsControlle
             status: {
                 status: "degraded",
                 version: "1.2.3",
+                instanceId: "instance-1",
                 uptime: 42,
                 checks: {redis: {ok: false}, gateway: {ok: true}},
                 gateway: {connections: 3, sessions: null, applications: null, applicationsNearLimit: 1},

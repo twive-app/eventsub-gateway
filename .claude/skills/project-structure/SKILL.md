@@ -86,6 +86,11 @@ src/
 │   ├── http/HttpClient.ts                   fetch wrapper: JSON, timeout, query building (+ HttpError)
 │   ├── http/HttpErrorResponse.ts            the JSON error body of every route
 │   ├── http/HttpServer.ts                   Bun.serve for every @Route (SERVER_PORT): 404, 413, 500
+│   ├── instance/InstanceManager.ts          the id of this process, its sign of life (renewed every 5 s, removed
+│   │                                        on shutdown), which instances are alive
+│   ├── instance/InstanceStore.ts            cluster:instances:<id>:alive
+│   ├── lock/LockService.ts                  locks across instances: tryRun (skip when taken), run (wait), extension
+│   ├── lock/LockStore.ts                    cluster:locks:* – SET NX PX with a token, extend and free only by it
 │   ├── logging/Logger.ts                    pretty or JSON lines, modules, throttling, escaping
 │   ├── metrics/MetricsRegistry.ts           counters in memory, Prometheus text format
 │   ├── process/ProcessManager.ts            signal and error handlers, one graceful shutdown, exit code
@@ -138,8 +143,8 @@ src/
 
 test/
 ├── helpers.ts                               loadConfig(), provideBean(), testWebhookSecret, testCallbackUrl
-├── mockups/                                 TwitchMockup, GatewayMockup, RedisClientMockup, ConfigManagerMockup,
-│                                            LoggerMockup, WebSocketMockup
+├── mockups/                                 TwitchMockup, GatewayMockup, RedisClientMockup, LockStoreMockup,
+│                                            ConfigManagerMockup, LoggerMockup, WebSocketMockup
 ├── unit/                                    one class at a time, same tree as src/
 ├── flows/                                   the gateway as a whole against TwitchMockup (<Topic>.test.ts)
 ├── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)
@@ -169,7 +174,7 @@ A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test
 | a Twitch API call             | a method in `TwitchClient` with the types of `twitch-dev-types`                                                                                                                             |
 | an EventSub type or scope     | `EventSubScopeRules.ts` – see `twitch-eventsub`                                                                                                                                             |
 | a Redis key                   | `RedisKeys`, the owning `…Store`, the key list in `code-conventions`                                                                                                                        |
-| a recurring job               | a `@Cron(…)` method on the bean that owns the job                                                                                                                                           |
+| a recurring job               | a `@Cron(…)` method on the bean that owns the job – once per cluster inside `lockService.tryRun(…)` (`code-conventions` → Redis)                                                            |
 | startup work that needs Redis | an `@OnRedisReady()` method – not `@PostConstruct`, Redis may not be up yet                                                                                                                 |
 | a health check                | a `@HealthCheck(name)` method on the bean it checks – it appears in `GET /health` under `checks.<name>`                                                                                     |
 | a metric                      | a counter `metricsRegistry.increment(name, help, labels)` where it happens (label values from a fixed set, never client input); a gauge in `HealthMetricsController` (read on every scrape) |

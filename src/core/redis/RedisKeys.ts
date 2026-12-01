@@ -6,11 +6,27 @@ function withPrefix(key: string): string {
     return keyPrefix ? `${keyPrefix}:${key}` : key;
 }
 
-/** Every Redis key – `twitch:*` belongs to src/twitch, `gateway:*` to src/gateway; no key is the prefix of another. */
+/**
+ * Every Redis key – `cluster:*` belongs to src/core (instances, locks), `twitch:*` to src/twitch, `gateway:*` to
+ * src/gateway; no key is the prefix of another.
+ */
 export const RedisKeys = {
     /** Sets the prefix of every key (REDIS_KEY_PREFIX) – called once before Redis is used. */
     setPrefix(prefix: string): void {
         keyPrefix = prefix;
+    },
+
+    // The instances sharing this database and their locks.
+    cluster: {
+        /** JSON sign of life of a running instance (TTL a few seconds, renewed while it runs). */
+        instanceAlive(instanceId: string): string {
+            return withPrefix(`cluster:instances:${instanceId}:alive`);
+        },
+
+        /** Token of the instance holding a lock (TTL, renewed while held) – name e.g. ["apps", clientId, "setup"]. */
+        lock(name: string[]): string {
+            return withPrefix(`cluster:locks:${name.join(":")}:lock`);
+        },
     },
 
     // Applications, their tokens and users, webhook de-duplication.
@@ -41,6 +57,11 @@ export const RedisKeys = {
          */
         appPublicSubscriptions(clientId: string): string {
             return withPrefix(`twitch:apps:${clientId}:public`);
+        },
+
+        /** When a user revoked the application (TTL 1 h) – a restore that read its scopes before skips it. */
+        appRevocation(clientId: string, userId: string): string {
+            return withPrefix(`twitch:apps:${clientId}:revocations:${userId}`);
         },
 
         /** Marker of a delivered webhook message (TTL 10 min). */

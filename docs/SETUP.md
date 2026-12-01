@@ -459,6 +459,7 @@ The Redis check is a real `PING` (1 s timeout); the gateway check tells whether 
 {
   "status": "ok",
   "version": "1.2.3",
+  "instanceId": "2b6c3e64-5f1d-4a0e-9c1b-7d3f2a8e4b10",
   "uptime": 123,
   "checks": {
     "redis": {
@@ -484,7 +485,8 @@ Subscriptions for users who authorized the app cost nothing; the public ones an 
 as well. The gateway reads the cost from every
 subscription it creates and checks every app hourly: from 80 % on it logs a warning, at 100 % an error (new
 subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
-`applicationsNearLimit` counts the apps at 80 % or more; it never makes the gateway unhealthy.
+`applicationsNearLimit` counts the apps at 80 % or more; it never makes the gateway unhealthy. `instanceId` is a
+random id every start of the gateway gets – the start log shows it as well.
 
 The gateway works with any uptime monitor – pull (`GET /health`) or push (`HEALTH_PUSH_URL`). With
 [Uptime Kuma](https://github.com/louislam/uptime-kuma):
