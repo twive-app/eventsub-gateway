@@ -21,6 +21,8 @@ export interface SocketData {
     remoteAddress: string;
     socketAddress: string;
     rejection: {code: GatewayCloseCode; reason: string} | null;
+    // Counted against the address across every instance (ConnectionLimitManager) – given back on close.
+    sharedSlot: boolean;
 }
 
 /** A socket of this instance with its session, delivery, heartbeat and rate limit state – all in memory. */

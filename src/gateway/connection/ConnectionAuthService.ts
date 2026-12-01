@@ -69,8 +69,11 @@ export class ConnectionAuthService {
         }
     }
 
-    /** Connections opened before the address hit the auth failure limit must not keep trying either. */
-    public closeIfAuthBlocked(connection: LocalConnection): boolean {
+    /**
+     * Connections opened before the address hit the auth failure limit – on any instance – must not keep trying either.
+     */
+    public async closeIfAuthBlocked(connection: LocalConnection): Promise<boolean> {
+        await this.appAuthFailureLimiter.checkBlocked(connection.socket.data.remoteAddress);
         const rejection: SocketData["rejection"] = this.connectionLimitManager.getAuthRejection(
             connection.socket.data.remoteAddress,
         );
@@ -136,7 +139,7 @@ export class ConnectionAuthService {
 
     /** Closes with 4004 and counts the attempt for the auth failure limit of the address. */
     public authenticationFailed(connection: LocalConnection, reason: string): void {
-        this.appAuthFailureLimiter.recordFailure(connection.socket.data.remoteAddress);
+        void this.appAuthFailureLimiter.recordFailure(connection.socket.data.remoteAddress);
         this.connectionRegistry.close(connection, GatewayCloseCode.AuthenticationFailed, reason);
     }
 

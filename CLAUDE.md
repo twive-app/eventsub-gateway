@@ -62,7 +62,8 @@ TypeScript 7.
 - **Types:** explicit types everywhere, no `any`, no `eslint-disable`. Twitch types come from `twitch-dev-types` – add
   missing ones there, never declare them locally.
 - **State:** everything that must survive a restart lives in Redis; in memory only sockets, per-socket bookkeeping and
-  caches. Exactly one gateway instance per Redis database.
+  caches. Any number of instances share one Redis database: work that may run only once takes a lock
+  (`LockService`), instances reach each other only through their inbox (`InstanceManager.send`).
 - **Secrets:** never log, store or print client secrets, tokens or the webhook secret in plain text. Never read,
   print or commit `.env` or other real credentials.
 - **Public API:** the protocol (`GatewayProtocol.ts` + `docs/GATEWAY.md`) and the environment variables are public –

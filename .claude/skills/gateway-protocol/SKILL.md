@@ -65,9 +65,9 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   authorizedUserIds, events}`; RESUMED `{sessionId, replayed, accessToken}` – both hand the current app access token
   to the client.
 - Credentials (`AppAuthenticator.getCredentials()`): `valid`; `invalid` (Twitch 400/401/403) → 4004, counted by
-  `AppAuthFailureLimiter` – beyond `GATEWAY_AUTH_FAILURE_LIMIT` the address gets 4007; `unavailable` (network,
-  timeout, 429, 5xx) → INVALID_SESSION "Twitch is unavailable, try again later", not counted – while a cached token
-  of the same secret is still valid, it is used instead.
+  `AppAuthFailureLimiter` on every instance together – beyond `GATEWAY_AUTH_FAILURE_LIMIT` the address gets 4007;
+  `unavailable` (network, timeout, 429, 5xx) → INVALID_SESSION "Twitch is unavailable, try again later", not counted –
+  while a cached token of the same secret is still valid, it is used instead.
 - What IDENTIFY sets up on the Twitch side (conduit, subscriptions) is in `twitch-eventsub`.
 
 ## Events
@@ -120,9 +120,14 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
 ## Bun WebSocket server
 
 - `fetch` upgrades every request (`server.upgrade(request, {data})`); plain HTTP gets 426. Limits and the `v` check
-  happen there (`ConnectionLimitManager.acquire()`); a rejected socket is still upgraded and closed in `open()` with
-  its code (4007, 4009) – no registry entry, no Redis key, no HELLO. Every counted connection is released exactly
-  once.
+  happen there (`ConnectionLimitManager.acquire()`: this instance's counts, the auth block it last saw); a rejected
+  socket is still upgraded and closed in `open()` with its code (4007, 4009) – no registry entry, no Redis key, no
+  HELLO. Every counted connection is released exactly once.
+- `open()` then counts the connection against its address on every instance (`acquireAcrossInstances`, one Lua
+  script; `sharedSlot` on the socket data) before the pending entry and HELLO – beyond the limit 4007. The close gives
+  the slot back; the slots of a gone instance are undone by `ConnectionLimitManager.releaseGoneInstances()` (every
+  15 s, on one instance). Without Redis only this instance's count applies. IDENTIFY and RESUME read the auth block
+  from Redis first (`closeIfAuthBlocked`).
 - `maxPayloadLength` = `GATEWAY_MAX_PAYLOAD_SIZE` (Bun closes larger messages with 1009), `idleTimeout: 0`,
   `perMessageDeflate: false`. A slow reader whose backlog exceeds half the replay buffer is closed with 4000.
 - Never Bun's pub/sub for dispatches – every session has its own sequence, buffer and filter.

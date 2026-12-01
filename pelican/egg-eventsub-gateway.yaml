@@ -256,7 +256,7 @@ variables:
     sort: 18
   -
     name: "Max connections"
-    description: "Max WebSocket connections in total. 0 = unlimited."
+    description: "Max WebSocket connections of this instance in total. 0 = unlimited."
     env_variable: GATEWAY_MAX_CONNECTIONS
     default_value: "0"
     user_viewable: true
@@ -268,7 +268,7 @@ variables:
     sort: 19
   -
     name: "Max connections per address"
-    description: "Max simultaneous connections per client address. 0 = unlimited."
+    description: "Max simultaneous connections per client address, on every instance together. 0 = unlimited."
     env_variable: GATEWAY_MAX_CONNECTIONS_PER_IP
     default_value: "100"
     user_viewable: true
@@ -292,7 +292,7 @@ variables:
     sort: 21
   -
     name: "Auth failure limit"
-    description: "Failed IDENTIFY/RESUME (wrong secret, unknown botUserId) per client address and window before the address is blocked until the window ends. 0 = off."
+    description: "Failed IDENTIFY/RESUME (wrong secret, unknown botUserId) per client address and window, on every instance together, before the address is blocked until the window ends. 0 = off."
     env_variable: GATEWAY_AUTH_FAILURE_LIMIT
     default_value: "10"
     user_viewable: true

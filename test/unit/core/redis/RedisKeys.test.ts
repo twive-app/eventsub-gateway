@@ -29,6 +29,7 @@ test("no key is the prefix of another key of the same app", (): void => {
         RedisKeys.twitch.appPublicSubscriptions("abc"),
         RedisKeys.twitch.appRevocation("abc", "11"),
         RedisKeys.twitch.appRevocation("abc", "111"),
+        RedisKeys.cluster.instancesIndex(),
         RedisKeys.cluster.instanceAlive("i1"),
         RedisKeys.cluster.instanceInbox("i1"),
         RedisKeys.cluster.lock(["apps", "abc", "setup"]),
@@ -39,6 +40,9 @@ test("no key is the prefix of another key of the same app", (): void => {
         RedisKeys.gateway.sessionSeq("abc", "s1"),
         RedisKeys.gateway.sessionBuffer("abc", "s1"),
         RedisKeys.gateway.connection("abc", "c1"),
+        RedisKeys.gateway.addressConnections("203.0.113.5"),
+        RedisKeys.gateway.instanceAddressConnections("i1"),
+        RedisKeys.twitch.authFailures("203.0.113.5"),
     ];
     for (const key of keys) {
         for (const other of keys) {

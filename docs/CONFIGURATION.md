@@ -77,10 +77,10 @@ Explained in [connection limits](SETUP.md#connection-limits).
 |-----------------------------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------|
 | `GATEWAY_RATE_LIMIT_MAX_MESSAGES` | `120`    | Max client messages per window                                                                                                          |
 | `GATEWAY_RATE_LIMIT_WINDOW_MS`    | `60000`  | Rate limit window in ms (≥ 1000)                                                                                                        |
-| `GATEWAY_MAX_CONNECTIONS`         | `0`      | Max connections in total (0 = unlimited)                                                                                                |
-| `GATEWAY_MAX_CONNECTIONS_PER_IP`  | `100`    | Max simultaneous connections per client address (0 = unlimited)                                                                         |
+| `GATEWAY_MAX_CONNECTIONS`         | `0`      | Max connections of this instance in total (0 = unlimited) – protects the process                                                        |
+| `GATEWAY_MAX_CONNECTIONS_PER_IP`  | `100`    | Max simultaneous connections per client address, on every instance together (0 = unlimited)                                             |
 | `GATEWAY_IPV6_PREFIX_LENGTH`      | `64`     | The per-address limits count IPv6 clients per prefix of this length (32–128, `128` = every address on its own); IPv4 always per address |
-| `GATEWAY_AUTH_FAILURE_LIMIT`      | `10`     | Failed IDENTIFY/RESUME per client address and window; then its connections are closed with `4007` until the window ends (0 = off)       |
+| `GATEWAY_AUTH_FAILURE_LIMIT`      | `10`     | Failed IDENTIFY/RESUME per client address and window on every instance together; then `4007` until the window ends (0 = off)            |
 | `GATEWAY_AUTH_FAILURE_WINDOW_MS`  | `600000` | Window of `GATEWAY_AUTH_FAILURE_LIMIT` in ms (≥ 1000)                                                                                   |
 
 ### Inactive apps
@@ -117,8 +117,14 @@ subscriptions, gateway sessions and connections.
 - Use Redis ≥ 7.2 **with persistence** (AOF: `appendonly yes`, `appendfsync everysec`). Without it a Redis restart
   forgets every application: each app gets a new conduit on its next IDENTIFY, and the gateway takes the users and
   public subscriptions over from the old one before deleting it. The Redis in `compose.yml` has AOF enabled.
-- Keys live in the two folders `twitch:…` and `gateway:…`. If the Redis is shared, give the gateway its own database
-  number (`REDIS_DB`) or a `REDIS_KEY_PREFIX` – with `twive` the keys become `twive:twitch:…` and `twive:gateway:…`.
-  Changing the prefix (or the database) later starts from an empty state: the old keys stay where they are.
-- Exactly **one** gateway instance runs per Redis database. Two instances at the same time against the same database
-  are not supported – among other things, each instance caches the conduit id of every application in memory.
+- Keys live in the three folders `cluster:…`, `twitch:…` and `gateway:…`. If the Redis is shared, give the gateway its
+  own database number (`REDIS_DB`) or a `REDIS_KEY_PREFIX` – with `twive` the keys become `twive:cluster:…`,
+  `twive:twitch:…` and `twive:gateway:…`. Changing the prefix (or the database) later starts from an empty state: the
+  old keys stay where they are.
+- Any number of gateway instances may share one Redis database – they are one gateway: the same `REDIS_*` and
+  `REDIS_KEY_PREFIX`, the same `TWITCH_WEBHOOK_SECRET` and `TWITCH_WEBHOOK_CALLBACK_URL`. See
+  [Several instances](SETUP.md#several-instances). The instances talk to each other over Redis Pub/Sub, which ignores
+  the database number; every instance has its own channel, so several gateways on one Redis stay apart.
+- Every instance opens two connections: one for commands and Lua scripts, one for Pub/Sub. A Redis user with ACLs
+  needs the Pub/Sub commands (`+@pubsub`) and the channels `&cluster:*` (with a key prefix `&<prefix>:cluster:*`) next
+  to its keys.

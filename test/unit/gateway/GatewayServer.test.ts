@@ -9,6 +9,7 @@ import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager
 import {ConnectionRegistry} from "@gateway/connection/ConnectionRegistry.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import {loadConfig, provideBean} from "../../helpers.ts";
+import {AppAuthFailureStoreMockup} from "../../mockups/AppAuthFailureStoreMockup.ts";
 import {ConfigManagerMockup} from "../../mockups/ConfigManagerMockup.ts";
 import {LoggerMockup} from "../../mockups/LoggerMockup.ts";
 
@@ -60,6 +61,7 @@ beforeEach((): void => {
     provideBean("logger", new LoggerMockup());
     provideBean("metricsRegistry", metrics);
     provideBean("proxyService", new ProxyService());
+    provideBean("appAuthFailureStore", new AppAuthFailureStoreMockup());
     provideBean("appAuthFailureLimiter", new AppAuthFailureLimiter());
     provideBean("connectionLimitManager", new ConnectionLimitManager());
     provideBean("connectionStore", {

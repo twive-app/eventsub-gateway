@@ -13,7 +13,7 @@ export class WebSocketMockup {
     public closed: {code: number; reason: string} | null = null;
 
     public constructor(connectionId: string, remoteAddress: string = "203.0.113.5") {
-        this.data = {connectionId, remoteAddress, socketAddress: remoteAddress, rejection: null};
+        this.data = {connectionId, remoteAddress, socketAddress: remoteAddress, rejection: null, sharedSlot: false};
     }
 
     public send(frame: string): number {

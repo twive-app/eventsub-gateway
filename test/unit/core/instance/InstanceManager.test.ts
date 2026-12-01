@@ -26,6 +26,8 @@ describe("InstanceManager", (): void => {
     let removed: string[];
     let alive: Set<string>;
     let redisDown: boolean;
+    let gone: string[];
+    let forgotten: string[];
 
     beforeEach((): void => {
         logger = new LoggerMockup();
@@ -33,6 +35,8 @@ describe("InstanceManager", (): void => {
         removed = [];
         alive = new Set<string>();
         redisDown = false;
+        gone = [];
+        forgotten = [];
         published = [];
         inbox = null;
         receiver = new TestReceiver();
@@ -55,6 +59,10 @@ describe("InstanceManager", (): void => {
             subscribe: async (_instanceId: string, listener: (message: string) => void): Promise<void> => {
                 if (redisDown) throw new Error("Redis is not connected");
                 inbox = listener;
+            },
+            getGone: async (): Promise<string[]> => gone,
+            forget: async (instanceIds: string[]): Promise<void> => {
+                forgotten.push(...instanceIds);
             },
             publish: async (instanceId: string, message: string): Promise<boolean> => {
                 published.push({
@@ -162,5 +170,14 @@ describe("InstanceManager", (): void => {
 
         expect(receiver.received).toEqual([]);
         expect(logger.messages("warn")).toEqual([warning]);
+    });
+
+    test("goneInstances lists the instances without a sign of life – never this one", async (): Promise<void> => {
+        const instance: InstanceManager = new InstanceManager();
+        gone = ["crashed", instance.instanceId];
+
+        expect(await instance.goneInstances()).toEqual(["crashed"]);
+        await instance.forgetGone(["crashed"]);
+        expect(forgotten).toEqual(["crashed"]);
     });
 });

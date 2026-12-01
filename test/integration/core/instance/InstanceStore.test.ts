@@ -59,4 +59,18 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
         while (received.length === 0 && Date.now() < giveUpAt) await Bun.sleep(5);
         expect(received).toEqual(["hello"]);
     });
+
+    test("the index keeps every instance until it is forgotten; getGone lists those without a sign of life", async (): Promise<void> => {
+        await instances.markAlive({instanceId: "alive", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "stopped", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "crashed", startedAt: 1}, 50);
+        await instances.remove("stopped");
+        await Bun.sleep(80);
+
+        expect((await instances.getGone()).sort()).toEqual(["crashed", "stopped"]);
+
+        await instances.forget(["crashed", "stopped"]);
+        expect(await instances.getGone()).toEqual([]);
+        expect(await redis.client.getSetMembers(RedisKeys.cluster.instancesIndex())).toEqual(["alive"]);
+    });
 });

@@ -13,6 +13,7 @@ import type {AppCredentialsResult} from "@twitch/app/AppAuthenticator.ts";
 import type {BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
 import type {App} from "@twitch/app/AppStore.ts";
 import {loadConfig, provideBean} from "../../helpers.ts";
+import {AppAuthFailureStoreMockup} from "../../mockups/AppAuthFailureStoreMockup.ts";
 import {ConfigManagerMockup} from "../../mockups/ConfigManagerMockup.ts";
 import {LoggerMockup} from "../../mockups/LoggerMockup.ts";
 
@@ -95,6 +96,7 @@ function wire(env: Record<string, string> = {}): void {
     provideBean("metricsRegistry", metrics);
     provideBean("proxyService", new ProxyService());
     provideBean("connectionLimitManager", new ConnectionLimitManager());
+    provideBean("appAuthFailureStore", new AppAuthFailureStoreMockup());
     provideBean("appAuthFailureLimiter", new AppAuthFailureLimiter());
     provideBean("connectionRegistry", {
         send: (connection: LocalConnection, payload: GatewayPayload): boolean => of(connection).sent.push(payload) > 0,

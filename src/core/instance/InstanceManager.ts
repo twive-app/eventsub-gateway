@@ -94,6 +94,21 @@ export class InstanceManager {
     }
 
     /**
+     * Instances that announced themselves but have no sign of life anymore – crashed or stopped. Their leftovers in
+     * Redis (e.g. their share of the connection limits) may be cleaned up, then `forgetGone()`.
+     */
+    public async goneInstances(): Promise<string[]> {
+        return (await this.instanceStore.getGone()).filter((instanceId: string): boolean =>
+            instanceId !== this.instanceId,
+        );
+    }
+
+    /** Takes gone instances out of the index – after their leftovers were cleaned up. */
+    public async forgetGone(instanceIds: string[]): Promise<void> {
+        await this.instanceStore.forget(instanceIds);
+    }
+
+    /**
      * Sends a message to the @InstanceMessage method of `type` on another instance – false if nobody received it (the
      * instance is gone). To this instance it is handled right away.
      */

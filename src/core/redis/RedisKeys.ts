@@ -18,6 +18,11 @@ export const RedisKeys = {
 
     // The instances sharing this database and their locks.
     cluster: {
+        /** SET of the instances that announced themselves – gone ones stay until their leftovers are cleaned up. */
+        instancesIndex(): string {
+            return withPrefix("cluster:instances:index");
+        },
+
         /** JSON sign of life of a running instance (TTL a few seconds, renewed while it runs). */
         instanceAlive(instanceId: string): string {
             return withPrefix(`cluster:instances:${instanceId}:alive`);
@@ -69,6 +74,11 @@ export const RedisKeys = {
             return withPrefix(`twitch:apps:${clientId}:revocations:${userId}`);
         },
 
+        /** Failed authentications of an address (limit key) in the current window (TTL = the window). */
+        authFailures(addressKey: string): string {
+            return withPrefix(`twitch:auth:${addressKey}:failures`);
+        },
+
         /** Marker of a delivered webhook message (TTL 10 min). */
         eventSubMessage(messageId: string): string {
             return withPrefix(`twitch:eventsub:messages:${messageId}`);
@@ -99,6 +109,16 @@ export const RedisKeys = {
         /** JSON record of an identified connection (last heartbeat). */
         connection(clientId: string, connectionId: string): string {
             return withPrefix(`gateway:apps:${clientId}:connections:${connectionId}`);
+        },
+
+        /** Open connections of an address (limit key) on every instance together. */
+        addressConnections(addressKey: string): string {
+            return withPrefix(`gateway:limits:addresses:${addressKey}:connections`);
+        },
+
+        /** HASH of an instance's share of the address counters (limit key → connections) – undone when it is gone. */
+        instanceAddressConnections(instanceId: string): string {
+            return withPrefix(`gateway:limits:instances:${instanceId}:addresses`);
         },
 
         /** JSON record of a connection that hasn't sent IDENTIFY/RESUME yet (TTL = identify timeout). */

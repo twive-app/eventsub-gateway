@@ -90,7 +90,7 @@ export class GatewayHandler {
     @OpCode(GatewayOpCode.Identify, gatewayIdentifySchema)
     public async identify(connection: LocalConnection, data: GatewayIdentifyData): Promise<void> {
         if (connection.clientId) return this.connectionRegistry.close(connection, GatewayCloseCode.AlreadyAuthenticated, "Already authenticated");
-        if (this.connectionAuthService.closeIfAuthBlocked(connection)) return;
+        if (await this.connectionAuthService.closeIfAuthBlocked(connection)) return;
 
         let events: Set<string> | null = null;
         if (data.events) {
@@ -244,7 +244,7 @@ export class GatewayHandler {
     @OpCode(GatewayOpCode.Resume, gatewayResumeSchema)
     public async resume(connection: LocalConnection, data: GatewayResumeData): Promise<void> {
         if (connection.clientId) return this.connectionRegistry.close(connection, GatewayCloseCode.AlreadyAuthenticated, "Already authenticated");
-        if (this.connectionAuthService.closeIfAuthBlocked(connection)) return;
+        if (await this.connectionAuthService.closeIfAuthBlocked(connection)) return;
 
         await this.connectionAuthService.whileAuthenticating(connection, (): Promise<void> =>
             this.runResume(connection, data),

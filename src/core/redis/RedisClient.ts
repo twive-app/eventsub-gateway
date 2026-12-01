@@ -311,6 +311,14 @@ export class RedisClient {
         });
     }
 
+    /** Every field name of a hash. */
+    public getHashFields(key: string): Promise<string[]> {
+        return this.execute(async (client: BunRedisClient): Promise<string[]> => {
+            const fields: unknown = await client.send("HKEYS", [key]);
+            return Array.isArray(fields) ? fields.map((field: unknown): string => String(field)) : [];
+        });
+    }
+
     /** Every value of a hash, parsed and validated – invalid ones are skipped. */
     public getHashValues<T>(key: string, schema: ZodType<T>): Promise<T[]> {
         return this.execute(async (client: BunRedisClient): Promise<T[]> => {

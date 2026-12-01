@@ -85,6 +85,7 @@ export class GatewayServer {
                         socketAddress,
                         // An unsupported v or an exceeded connection limit is rejected right after the upgrade.
                         rejection: this.getRejection(request) ?? this.connectionLimitManager.acquire(address),
+                        sharedSlot: false,
                     };
                     if (server.upgrade(request, {data})) return undefined;
 
@@ -118,6 +119,7 @@ export class GatewayServer {
                         if (socket.data.rejection === null) this.connectionLimitManager.release(
                             socket.data.remoteAddress,
                         );
+                        this.connectionLimitManager.releaseAcrossInstances(socket.data);
                         this.closeWaiters.get(socket.data.connectionId)?.();
                         this.handleClose(socket.data.connectionId, code).catch((error: unknown): void => {
                             this.logger.warnThrottled("CONNECTION", "Could not clean up a closed connection", {
@@ -204,17 +206,37 @@ export class GatewayServer {
             ip: from,
         });
 
-        this.connectionStore.createPending(connectionId, remoteAddress).then((): void => {
-            const hello: GatewayPayload<GatewayHelloData> = GatewayProtocol.createPayload(GatewayOpCode.Hello, {
-                heartbeatInterval: this.configManager.get().gateway.heartbeatInterval,
-            });
-            this.connectionRegistry.send(connection, hello);
-        }).catch((error: unknown): void => {
+        this.openConnection(connection, from).catch((error: unknown): void => {
             this.logger.warnThrottled("CONNECTION", "Could not register a new connection", {
                 id: connectionId,
             }, error);
             this.connectionRegistry.close(connection, GatewayCloseCode.UnknownError, "Service temporarily unavailable, try again later");
         });
+    }
+
+    /** The limit per address across every instance, then the pending entry in Redis and HELLO. */
+    private async openConnection(connection: LocalConnection, from: string): Promise<void> {
+        const {data}: ServerWebSocket<SocketData> = connection.socket;
+        const rejection: SocketData["rejection"] = await this.connectionLimitManager.acquireAcrossInstances(data);
+        if (rejection) {
+            this.metricsRegistry.increment("connections_rejected", "WebSocket connections rejected right after the upgrade, by close code", {
+                code: String(rejection.code),
+            });
+            this.logger.info("CONNECTION", `Rejected (${rejection.code}): ${rejection.reason}`, {
+                id: connection.connectionId,
+                ip: from,
+            });
+            return this.connectionRegistry.close(connection, rejection.code, rejection.reason);
+        }
+        // Closed while the slot was taken – its close found nothing to give back yet.
+        const closedMeanwhile: boolean = !this.connectionRegistry.isOpen(connection);
+        if (closedMeanwhile) return this.connectionLimitManager.releaseAcrossInstances(data);
+
+        await this.connectionStore.createPending(connection.connectionId, data.remoteAddress);
+        const hello: GatewayPayload<GatewayHelloData> = GatewayProtocol.createPayload(GatewayOpCode.Hello, {
+            heartbeatInterval: this.configManager.get().gateway.heartbeatInterval,
+        });
+        this.connectionRegistry.send(connection, hello);
     }
 
     /** One client message: rate limit, JSON, payload shape, then the @OpCode method of its opcode (GatewayHandler). */

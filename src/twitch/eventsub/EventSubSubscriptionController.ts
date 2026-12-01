@@ -200,7 +200,7 @@ export class EventSubSubscriptionController {
     /** Checks Basic auth (sharing the failed-login block with IDENTIFY/RESUME) and that the app has a conduit. */
     private async authenticate(request: BunRequest, context: RouteContext): Promise<AuthenticatedApp | Response> {
         // Shares the block with IDENTIFY/RESUME, so these endpoints can't be used to guess secrets.
-        if (this.appAuthFailureLimiter.isBlocked(context.remoteAddress)) {
+        if (await this.appAuthFailureLimiter.checkBlocked(context.remoteAddress)) {
             return HttpErrorResponse.format(429, "Too Many Requests", "Too many failed authentication attempts, try again later");
         }
 
@@ -213,7 +213,7 @@ export class EventSubSubscriptionController {
         );
         if (result.status === "unavailable") return HttpErrorResponse.format(503, "Service Unavailable", "Twitch could not be reached, try again later");
         if (result.status === "invalid") {
-            this.appAuthFailureLimiter.recordFailure(context.remoteAddress);
+            await this.appAuthFailureLimiter.recordFailure(context.remoteAddress);
             this.logger.warn("AUTH", `${request.method} /twitch/subscriptions rejected: invalid client id or secret`, {
                 app: credentials.clientId,
                 ip: context.remoteAddress,

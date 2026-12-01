@@ -45,6 +45,11 @@ export class RedisClientTransaction {
         return this.add("PEXPIRE", [key], args);
     }
 
+    /** PTTL – remaining time to live in milliseconds (-1 without, -2 if missing). */
+    public pTtl(key: string): this {
+        return this.add("PTTL", [key]);
+    }
+
     /** SADD of one or more members. */
     public sAdd(key: string, members: string | string[]): this {
         return this.add("SADD", [key], this.list(members));

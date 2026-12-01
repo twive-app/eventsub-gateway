@@ -1,14 +1,23 @@
-import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import {Autowired, Bean, Cron} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
+import type {LockService} from "@core/lock/LockService.ts";
+import type {Logger} from "@core/logging/Logger.ts";
 import type {ProxyService} from "@core/proxy/ProxyService.ts";
 import {GatewayCloseCode} from "@gateway/GatewayProtocol.ts";
+import type {ConnectionLimitStore} from "@gateway/connection/ConnectionLimitStore.ts";
 import type {SocketData} from "@gateway/connection/ConnectionRegistry.ts";
 import type {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 
 const authFailureReason: string = "Too many failed authentication attempts, try again later";
+const perAddressReason: string = "Too many connections from your address";
+// The lock of a cleanup run stays a few seconds – instances whose clocks differ a little don't run it twice.
+const cleanupLockHoldMs: number = 5000;
 
 /**
- * Connection limits in memory: total and per address (IPv6 per prefix); a blocked address gets no connection either.
+ * Connection limits: the total per instance (GATEWAY_MAX_CONNECTIONS protects the process) and per address (IPv6 per
+ * prefix) – in memory at the upgrade, then across every instance in Redis when the socket opens. A blocked address gets
+ * no connection either.
  */
 @Bean()
 export class ConnectionLimitManager {
@@ -20,6 +29,18 @@ export class ConnectionLimitManager {
 
     @Autowired()
     private appAuthFailureLimiter!: AppAuthFailureLimiter;
+
+    @Autowired()
+    private connectionLimitStore!: ConnectionLimitStore;
+
+    @Autowired()
+    private instanceManager!: InstanceManager;
+
+    @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
+    private logger!: Logger;
 
     private total: number = 0;
     private readonly connectionsByAddress: Map<string, number> = new Map<string, number>();
@@ -42,7 +63,7 @@ export class ConnectionLimitManager {
         if (maxConnectionsPerIp > 0 && count >= maxConnectionsPerIp) {
             return {
                 code: GatewayCloseCode.RateLimited,
-                reason: "Too many connections from your address",
+                reason: perAddressReason,
             };
         }
 
@@ -60,6 +81,69 @@ export class ConnectionLimitManager {
         this.total--;
         if (count === 1) this.connectionsByAddress.delete(key);
         else this.connectionsByAddress.set(key, count - 1);
+    }
+
+    /**
+     * The per-address limit across every instance, when the socket opens (one Redis round trip). Marks the socket so
+     * its close gives the slot back. Without Redis only the count of this instance applies.
+     */
+    public async acquireAcrossInstances(data: SocketData): Promise<SocketData["rejection"]> {
+        const limit: number = this.configManager.get().gateway.maxConnectionsPerIp;
+        if (limit === 0) return null;
+
+        try {
+            const acquired: boolean = await this.connectionLimitStore.acquire(
+                this.instanceManager.instanceId,
+                this.toKey(data.remoteAddress),
+                limit,
+            );
+            if (!acquired) return {
+                code: GatewayCloseCode.RateLimited,
+                reason: perAddressReason,
+            };
+        } catch (error) {
+            this.logger.warnThrottled("CONNECTION", "Could not count the connection across instances, only this instance's limit applies", undefined, error);
+            return null;
+        }
+
+        data.sharedSlot = true;
+        return null;
+    }
+
+    /** Gives the slot across instances back (a socket that has one) – a failure is undone with this instance later. */
+    public releaseAcrossInstances(data: SocketData): void {
+        if (!data.sharedSlot) return;
+        data.sharedSlot = false;
+
+        this.connectionLimitStore.release(this.instanceManager.instanceId, this.toKey(data.remoteAddress))
+            .catch((error: unknown): void => {
+                this.logger.warnThrottled("CONNECTION", "Could not give a connection slot back across instances", {
+                    id: data.connectionId,
+                }, error);
+            });
+    }
+
+    /**
+     * Every 15 s, on one instance: the connections of an instance that crashed or stopped no longer count against
+     * their addresses.
+     */
+    @Cron("*/15 * * * * *")
+    public async releaseGoneInstances(): Promise<void> {
+        try {
+            await this.lockService.tryRun(["jobs", "connection-limits"], async (): Promise<void> => {
+                const gone: string[] = await this.instanceManager.goneInstances();
+                for (const instanceId of gone) {
+                    const addresses: number = await this.connectionLimitStore.releaseInstance(instanceId);
+                    if (addresses > 0) this.logger.info("CONNECTION", "Connections of a gone instance no longer count", {
+                        instance: instanceId,
+                        count: addresses,
+                    });
+                }
+                if (gone.length > 0) await this.instanceManager.forgetGone(gone);
+            }, cleanupLockHoldMs);
+        } catch (error) {
+            this.logger.warnThrottled("CONNECTION", "Could not release the connections of gone instances", undefined, error);
+        }
     }
 
     /** Close reason if the address is blocked for too many failed authentications, otherwise null. */

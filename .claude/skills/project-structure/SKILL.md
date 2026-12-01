@@ -89,7 +89,7 @@ src/
 │   ├── instance/InstanceManager.ts          the id of this process, its sign of life (renewed every 5 s, removed
 │   │                                        on shutdown), which instances are alive, its inbox: send() and the
 │   │                                        routing to the @InstanceMessage methods
-│   ├── instance/InstanceStore.ts            cluster:instances:<id>:alive, the Pub/Sub channel …:inbox
+│   ├── instance/InstanceStore.ts            cluster:instances:index and …:<id>:alive, the Pub/Sub channel …:inbox
 │   ├── lock/LockService.ts                  locks across instances: tryRun (skip when taken), run (wait), extension
 │   ├── lock/LockStore.ts                    cluster:locks:* – SET NX PX with a token, extend and free only by it
 │   ├── logging/Logger.ts                    pretty or JSON lines, modules, throttling, escaping
@@ -104,7 +104,8 @@ src/
 │   ├── TwitchClient.ts                      every Helix/OAuth call, waits for Twitch's request budget on 429
 │   ├── app/AppStore.ts                      twitch:apps:* – records, tokens, users, public subscriptions (+ App)
 │   ├── app/AppAuthenticator.ts              client id + secret → app access token (cached, hashed secret)
-│   ├── app/AppAuthFailureLimiter.ts         blocks an address after too many wrong credentials
+│   ├── app/AppAuthFailureLimiter.ts         blocks an address after too many wrong credentials (on every instance)
+│   ├── app/AppAuthFailureStore.ts           twitch:auth:<address>:failures
 │   ├── app/AppSetupService.ts               app setup on IDENTIFY and for repairs, one at a time per app
 │   ├── app/AppBotUserService.ts             botUserId of IDENTIFY: verify, store, warn when it flaps
 │   ├── app/AppConduitCheckService.ts        every 5 min: disabled shard, deleted conduit, revoked authorization subs
@@ -132,7 +133,9 @@ src/
 │   ├── GatewayHandler.ts                    HEARTBEAT, IDENTIFY, RESUME
 │   ├── connection/ConnectionRegistry.ts     sockets of this process: send, close, backlog, rate limit, timeouts
 │   ├── connection/ConnectionAuthService.ts  what IDENTIFY and RESUME share: claim, auth failures, errors, metric
-│   ├── connection/ConnectionLimitManager.ts connections in total and per address
+│   ├── connection/ConnectionLimitManager.ts connections per instance and per address (on every instance), the
+│   │                                        connections of gone instances
+│   ├── connection/ConnectionLimitStore.ts   gateway:limits:* – connections per address, each instance's share
 │   ├── connection/ConnectionStore.ts        gateway:pending, gateway:apps:<id>:connections, heartbeat script
 │   ├── session/SessionStore.ts              sessions, sequence, replay buffer, index; detach on startup
 │   ├── session/SessionStoreScripts.ts       Lua: dispatch, detach, destroyOwned
@@ -146,7 +149,8 @@ src/
 test/
 ├── helpers.ts                               loadConfig(), provideBean(), testWebhookSecret, testCallbackUrl
 ├── mockups/                                 TwitchMockup, GatewayMockup, RedisClientMockup, LockStoreMockup,
-│                                            ConfigManagerMockup, LoggerMockup, WebSocketMockup
+│                                            AppAuthFailureStoreMockup, ConfigManagerMockup, LoggerMockup,
+│                                            WebSocketMockup
 ├── unit/                                    one class at a time, same tree as src/
 ├── flows/                                   the gateway as a whole against TwitchMockup (<Topic>.test.ts)
 ├── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)

@@ -32,7 +32,10 @@ export class InstanceStore {
         await this.redisPubSubClient.subscribe(RedisKeys.cluster.instanceInbox(instanceId), listener);
     }
 
-    /** Writes (or renews) the sign of life of an instance – it expires after `ttlMs` unless renewed. */
+    /**
+     * Writes (or renews) the sign of life of an instance – it expires after `ttlMs` unless renewed – and keeps the
+     * instance in the index.
+     */
     public async markAlive(alive: InstanceAlive, ttlMs: number): Promise<void> {
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
             multi.set(RedisKeys.cluster.instanceAlive(alive.instanceId), JSON.stringify(alive), {
@@ -41,14 +44,30 @@ export class InstanceStore {
                     value: ttlMs,
                 },
             });
+            multi.sAdd(RedisKeys.cluster.instancesIndex(), alive.instanceId);
         });
     }
 
-    /** Deletes the sign of life of an instance (shutdown). */
+    /**
+     * Deletes the sign of life of an instance (shutdown) – it stays in the index until its leftovers are cleaned up
+     * (see `getGone`).
+     */
     public async remove(instanceId: string): Promise<void> {
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
             multi.del(RedisKeys.cluster.instanceAlive(instanceId));
         });
+    }
+
+    /** Instances in the index without a sign of life. */
+    public async getGone(): Promise<string[]> {
+        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.cluster.instancesIndex());
+        const alive: Set<string> = await this.getAlive(instanceIds);
+        return instanceIds.filter((instanceId: string): boolean => !alive.has(instanceId));
+    }
+
+    /** Takes gone instances out of the index once their leftovers are cleaned up. */
+    public async forget(instanceIds: string[]): Promise<void> {
+        await this.redisClient.removeFromSet(RedisKeys.cluster.instancesIndex(), ...instanceIds);
     }
 
     /** The instances among `instanceIds` whose sign of life still exists, in one round trip. */

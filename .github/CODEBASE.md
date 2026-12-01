@@ -95,7 +95,8 @@ client secrets or tokens in plain text.** Modules, field names and levels:
 ## HTTP and Redis
 
 Routes answer errors with `HttpErrorResponse.format()`, the client address comes from `ProxyService`. Redis is the
-only datastore – one gateway instance per Redis database, every key from `RedisKeys`, never `MULTI`/`EXEC`. Details:
+only datastore, shared by every instance – every key from `RedisKeys`, never `MULTI`/`EXEC`, work that may run only
+once in a lock, messages between instances through their inbox. Details:
 [`code-conventions` → HTTP](../.claude/skills/code-conventions/SKILL.md#http-and-twitch-calls) and
 [Redis](../.claude/skills/code-conventions/SKILL.md#redis) (with the list of every key).
 
@@ -107,8 +108,8 @@ Redis (`TEST_REDIS_URL`, see the Contributing Guide).
 ```
 test/
 ├── helpers.ts    loadConfig(), provideBean(); registers a MetricsRegistry every test can count with
-├── mockups/      stand-ins: TwitchMockup, RedisClientMockup, LockStoreMockup, GatewayMockup, ConfigManagerMockup,
-│                 LoggerMockup, WebSocketMockup
+├── mockups/      stand-ins: TwitchMockup, RedisClientMockup, LockStoreMockup, AppAuthFailureStoreMockup,
+│                 GatewayMockup, ConfigManagerMockup, LoggerMockup, WebSocketMockup
 ├── unit/         one class at a time, same structure as src/ (unit/twitch/eventsub/EventSubScopeService.test.ts)
 ├── flows/        the gateway as a whole against TwitchMockup (setup, authorization, public subscriptions, conduit
 │                 check, Redis loss, cleanup, subscription limit, metrics)

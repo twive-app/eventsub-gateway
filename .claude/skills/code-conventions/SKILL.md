@@ -229,10 +229,13 @@ the rules below apply to both formats.
 
 ## Redis
 
-Redis is the only datastore, with exactly one gateway instance per Redis database. In memory only what can't be
-serialised or concerns an open socket (`ConnectionRegistry`) plus per-process caches and counters.
+Redis is the only datastore, shared by every gateway instance on the same database (same `REDIS_*` and
+`REDIS_KEY_PREFIX`). In memory only what can't be serialised or concerns an open socket (`ConnectionRegistry`) plus
+per-process caches and counters – a map that decides something for the whole gateway (a limit, "already done") belongs
+in Redis, a map in memory may only save a Redis call or dedupe a log.
 
 ```
+cluster:instances:index                                 SET     instances that announced themselves InstanceStore
 cluster:instances:<instanceId>:alive                    JSON    sign of life of an instance (TTL) InstanceStore
 cluster:instances:<instanceId>:inbox                    CHANNEL Pub/Sub inbox of an instance      InstanceStore
 cluster:locks:<name…>:lock                              STRING  token of the lock holder (TTL)    LockStore
@@ -242,6 +245,7 @@ twitch:apps:<clientId>:token                            JSON    app access token
 twitch:apps:<clientId>:users                            SET     authorized user ids               AppStore
 twitch:apps:<clientId>:public                           HASH    requested public subscriptions    AppStore
 twitch:apps:<clientId>:revocations:<userId>             STRING  when the user revoked (TTL 1 h)   AppStore
+twitch:auth:<addressKey>:failures                       STRING  failed authentications (TTL)      AppAuthFailureStore
 twitch:eventsub:messages:<messageId>                    STRING  webhook de-duplication (TTL)      EventSubWebhookStore
 gateway:apps:<clientId>:sessions:index                  SET     session ids of the app            SessionStore
 gateway:apps:<clientId>:sessions:<sessionId>:session    JSON    session                           SessionStore
@@ -249,6 +253,8 @@ gateway:apps:<clientId>:sessions:<sessionId>:seq        STRING  sequence number 
 gateway:apps:<clientId>:sessions:<sessionId>:buffer     LIST    replay buffer                     SessionStore
 gateway:apps:<clientId>:connections:<connectionId>      JSON    identified connection             ConnectionStore
 gateway:pending:<connectionId>                          JSON    before IDENTIFY/RESUME            ConnectionStore
+gateway:limits:addresses:<addressKey>:connections       STRING  connections of an address         ConnectionLimitStore
+gateway:limits:instances:<instanceId>:addresses         HASH    an instance's share of them       ConnectionLimitStore
 ```
 
 - Only `…Store` beans use `RedisClient`, each for its own keys. Keys only from `RedisKeys` (also in Lua: pass them as

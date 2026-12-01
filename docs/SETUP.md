@@ -243,11 +243,13 @@ nginx appends the client's address (`$proxy_add_x_forwarded_for`), Caddy sets it
 ### Connection limits
 
 The gateway protects itself – and Twitch, which throttles the server's IP for **every** app when it gets too many
-token requests – with limits per client address (all in memory, reset on restart):
+token requests – with limits per client address. They count on every instance together (in Redis); while Redis is
+unreachable each instance counts on its own:
 
 - **`GATEWAY_MAX_CONNECTIONS_PER_IP`** (default `100`) simultaneous connections; further ones are closed with `4007`.
   Raise it if many clients run behind one address – e.g. a bot with many shards on one server, or several apps
-  behind a NAT. `GATEWAY_MAX_CONNECTIONS` (default unlimited) caps all connections together.
+  behind a NAT. `GATEWAY_MAX_CONNECTIONS` (default unlimited) caps all connections of one instance together – it
+  protects the process, so it counts per instance.
 - **`GATEWAY_AUTH_FAILURE_LIMIT`** (default `10`) failed IDENTIFY/RESUME (wrong client secret, unknown `botUserId`)
   within `GATEWAY_AUTH_FAILURE_WINDOW_MS` (default 10 minutes). After that, every connection from the address is
   closed with `4007` until the window ends; the log shows one warning per address and window. A secret Twitch
@@ -260,6 +262,26 @@ get larger networks (a shorter prefix such as `56` or `48`).
 
 Without a correct `TRUSTED_PROXIES` all clients behind your proxy count as one address, so a single misconfigured app
 could lock out every other one.
+
+### Several instances
+
+Any number of gateway instances can run side by side – on one host or several – as one gateway. Give all of them the
+same Redis database (`REDIS_*`, `REDIS_KEY_PREFIX`), the same `TWITCH_WEBHOOK_SECRET` and the same
+`TWITCH_WEBHOOK_CALLBACK_URL`, and put them behind one load balancer (or your reverse proxy with several upstreams)
+for both ports. No sticky sessions are needed:
+
+- **Clients** may connect to any instance and RESUME on any other – sessions, sequence numbers and replay buffers
+  live in Redis. A session that moves to another connection closes the old one with `4011`, wherever it is.
+- **Twitch's webhooks** may reach any instance. The instance that receives an event hands it to the instances that
+  hold the app's connections (Redis Pub/Sub); if such a message gets lost, the client gets the event from the replay
+  buffer with its next heartbeat at the latest.
+- **Background work** – the conduit check, the inactivity cleanup, setting up an app, one user's subscriptions – runs
+  on one instance at a time (locks in Redis). Token renewal (`RECONNECT`) runs on every instance for its own clients.
+- **A crashed instance:** within about 30 seconds its sessions become resumable and its connections stop counting
+  against `GATEWAY_MAX_CONNECTIONS_PER_IP`; its clients reconnect to the others.
+- **Monitoring:** `GET /health`, the health push and `GET /metrics` describe the instance that answers – `instanceId`
+  tells which one. `gateway.connections` counts its own sockets, `sessions` and `applications` those of all instances.
+  Scrape and monitor every instance on its own address, not through the load balancer.
 
 ## 6. Check that everything works
 
@@ -400,8 +422,10 @@ The old container gets SIGTERM: it sends RECONNECT to every client, keeps their 
 within a few seconds. The clients connect to the new one, RESUME and get the events they missed. Without Docker:
 replace the executable and `sudo systemctl restart eventsub-gateway`.
 
-Exactly **one** gateway instance runs per Redis database – never start the new one next to the old one against the same
-Redis. To pin a version, use the image tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
+With [several instances](#several-instances), update them one after another: each one's clients RESUME on the others
+meanwhile, nothing is missed. A gateway version from before several instances were supported must never run next to
+another instance on the same Redis – stop it before the first new one starts. To pin a version, use the image tag
+`vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
 
 ### Image tags
 
@@ -486,7 +510,8 @@ as well. The gateway reads the cost from every
 subscription it creates and checks every app hourly: from 80 % on it logs a warning, at 100 % an error (new
 subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
 `applicationsNearLimit` counts the apps at 80 % or more; it never makes the gateway unhealthy. `instanceId` is a
-random id every start of the gateway gets – the start log shows it as well.
+random id every start of the gateway gets – the start log shows it as well. With [several instances](#several-instances)
+every instance answers for itself.
 
 The gateway works with any uptime monitor – pull (`GET /health`) or push (`HEALTH_PUSH_URL`). With
 [Uptime Kuma](https://github.com/louislam/uptime-kuma):

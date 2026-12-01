@@ -7,6 +7,7 @@ import {LockService} from "@core/lock/LockService.ts";
 import {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
+import {ConnectionLimitStore} from "@gateway/connection/ConnectionLimitStore.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import {TwitchClient} from "@twitch/TwitchClient.ts";
 import {AppAuthenticator, type AppCredentialsResult} from "@twitch/app/AppAuthenticator.ts";
@@ -27,6 +28,7 @@ import {EventSubUserSubscriptionManager} from "@twitch/eventsub/EventSubUserSubs
 import {EventSubWebhookController} from "@twitch/eventsub/EventSubWebhookController.ts";
 import {EventSubWebhookStore} from "@twitch/eventsub/EventSubWebhookStore.ts";
 import {loadConfig, provideBean} from "../helpers.ts";
+import {AppAuthFailureStoreMockup} from "./AppAuthFailureStoreMockup.ts";
 import {ConfigManagerMockup} from "./ConfigManagerMockup.ts";
 import {LockStoreMockup} from "./LockStoreMockup.ts";
 import {LoggerMockup} from "./LoggerMockup.ts";
@@ -51,6 +53,8 @@ export class GatewayMockup {
     public readonly logger: LoggerMockup = new LoggerMockup();
     public readonly redis: RedisClientMockup;
     public readonly locks: LockStoreMockup;
+    // Failed authentications per address – shared like Redis.
+    public readonly authFailures: AppAuthFailureStoreMockup;
     public readonly instanceId: string = crypto.randomUUID();
     public readonly dispatched: Dispatched[] = [];
     // Apps with a connected or resumable session (for the inactivity cleanup).
@@ -87,6 +91,7 @@ export class GatewayMockup {
         this.twitch = sharedWith?.twitch ?? twitch;
         this.redis = sharedWith?.redis ?? new RedisClientMockup();
         this.locks = sharedWith?.locks ?? new LockStoreMockup();
+        this.authFailures = sharedWith?.authFailures ?? new AppAuthFailureStoreMockup();
         const config: ConfigValues = loadConfig(env);
         const beans: Record<string, object> = {
             configManager: new ConfigManagerMockup(config),
@@ -96,6 +101,8 @@ export class GatewayMockup {
             httpClient: new HttpClient(),
             proxyService: new ProxyService(),
             connectionLimitManager: new ConnectionLimitManager(),
+            connectionLimitStore: new ConnectionLimitStore(),
+            appAuthFailureStore: this.authFailures,
             appAuthFailureLimiter: new AppAuthFailureLimiter(),
             twitchClient: new TwitchClient(),
             appStore: this.appStore,

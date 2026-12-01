@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import type {BunRequest} from "bun";
 import type {App} from "@twitch/app/AppStore.ts";
 import {GatewayMockup} from "../mockups/GatewayMockup.ts";
 
@@ -68,5 +69,27 @@ describe("two instances on one Redis", (): void => {
         ]);
 
         expect(first.twitch.count("GET /eventsub/conduits/shards") - shardChecks).toBe(1);
+    });
+
+    test("wrong secrets on both instances add up – the address is blocked on each of them", async (): Promise<void> => {
+        const instance: GatewayMockup = new GatewayMockup({GATEWAY_AUTH_FAILURE_LIMIT: "3"}, first.twitch, first);
+        /** GET /twitch/subscriptions with a wrong secret from one address, on one instance. */
+        async function wrongSecret(gateway: GatewayMockup): Promise<number> {
+            const request: BunRequest = new Request("https://api.example.com/twitch/subscriptions", {
+                headers: {"Authorization": `Basic ${Buffer.from(`${clientId}:wrong`).toString("base64")}`},
+            }) as BunRequest;
+            const context: {remoteAddress: string} = {remoteAddress: "203.0.113.7"};
+            return (await gateway.subscriptionController.getSubscriptions(request, context)).status;
+        }
+
+        expect(await wrongSecret(first)).toBe(401);
+        expect(await wrongSecret(instance)).toBe(401);
+        expect(await wrongSecret(first)).toBe(401);
+
+        // Three failures together – the limit of the second instance – block it there before Twitch is asked.
+        const tokenRequests: number = first.twitch.count("POST /oauth2/token");
+        expect(await wrongSecret(instance)).toBe(429);
+        expect(first.twitch.count("POST /oauth2/token")).toBe(tokenRequests);
+        instance.dispose();
     });
 });

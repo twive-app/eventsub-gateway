@@ -13,6 +13,7 @@ import type {AppCredentialsResult} from "@twitch/app/AppAuthenticator.ts";
 import type {BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
 import type {App} from "@twitch/app/AppStore.ts";
 import {provideBean} from "../../helpers.ts";
+import {AppAuthFailureStoreMockup} from "../../mockups/AppAuthFailureStoreMockup.ts";
 import {WebSocketMockup} from "../../mockups/WebSocketMockup.ts";
 import {TestRedis} from "../TestRedis.ts";
 
@@ -80,6 +81,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
 
         provideBean("proxyService", new ProxyService());
         provideBean("connectionLimitManager", new ConnectionLimitManager());
+        provideBean("appAuthFailureStore", new AppAuthFailureStoreMockup());
         provideBean("appAuthFailureLimiter", new AppAuthFailureLimiter());
         provideBean("appStore", {getClientIds: async (): Promise<string[]> => [], getAuthorizedUsers: async (): Promise<string[]> => []});
         provideBean("appAuthenticator", {
