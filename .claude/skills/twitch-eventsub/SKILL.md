@@ -23,14 +23,15 @@ GatewayHandler.identify
  ├─ AppBotUserService.updateBotUser()         missing = keep, null = remove, changed → GET /users (unknown → 4004);
  │                                            warns when it flaps between clients
  ├─ AppSetupService.updateSubscriptionTypes() stores subscriptionTypes (missing = keep) → changed?
- └─ AppSetupService.setupApplication()        markActive, one setup per app at a time (shareSetup):
+ └─ AppSetupService.setupApplication()        markActive, one setup per app at a time across every instance
+                                              (shareSetup in the process, the lock apps:<id>:setup between them):
        ├─ EventSubConduitManager.ensureConduit()   reuse the stored conduit or create one; shard 0 → our webhook
        │                                           (?client_id=…); orphaned conduits of OUR callback are deleted
        ├─ authorization subscriptions              user.authorization.grant/revoke (appSubscriptions)
        ├─ new conduit → restoreUserSubscriptions() + restorePublicSubscriptions()
        └─ bot or subscriptionTypes changed → EventSubReconcileService.reconcileSubscriptions()
-             in the background, one run per app (+ one queued): deletes subscriptions of an old bot and of types no
-             longer wanted, then creates what's missing
+             in the background, one run per app (+ one queued; the lock apps:<id>:reconcile across instances):
+             deletes subscriptions of an old bot and of types no longer wanted, then creates what's missing
 ```
 
 ## Webhook → sessions
@@ -61,11 +62,11 @@ query parameter says which app a message belongs to.
 - One conduit with one webhook shard per app, created by the gateway (`App.conduitId`). Never touch conduits the
   developer made (Twitch allows 5 per client id): an orphan is only deleted when its shard points to our callback
   with this `client_id`.
-- `AppConduitCheckService` (every 5 minutes, apps with connected clients): enables a disabled shard again, replaces a
-  deleted conduit with all its subscriptions (`AppSetupService.repairConduit`), restores revoked authorization
-  subscriptions.
-- `AppCleanupService` (hourly): no client for `GATEWAY_INACTIVE_APP_DAYS` → the conduit is deleted; for
-  `GATEWAY_APP_RETENTION_DAYS` → the app is removed from Redis.
+- `AppConduitCheckService` (every 5 minutes on one instance – `lockService.tryRun`, apps with connected clients):
+  enables a disabled shard again, replaces a deleted conduit with all its subscriptions
+  (`AppSetupService.repairConduit`), restores revoked authorization subscriptions.
+- `AppCleanupService` (hourly on one instance – `lockService.tryRun`): no client for `GATEWAY_INACTIVE_APP_DAYS` → the
+  conduit is deleted; for `GATEWAY_APP_RETENTION_DAYS` → the app is removed from Redis.
 
 ## Subscriptions for authorized users
 
@@ -85,7 +86,9 @@ query parameter says which app a message belongs to.
   (`isOnConduit`).
 - `EventSubSubscriptionManager.createSubscriptions()` treats 409 as success; everything Twitch refuses reaches the
   sessions as `SUBSCRIPTION_FAILED` (Twitch's message, never our request).
-- One user's work runs strictly in order (`runForUser` queue): grant, revoke, resync, restore.
+- One user's work runs strictly in order (`runForUser`: a queue per process, the lock `apps:<id>:users:<user>` across
+  instances): grant, revoke, resync, restore. A revoke is remembered for an hour in
+  `twitch:apps:<id>:revocations:<user>` – a restore on any instance that read the scopes before skips the user.
 - `EventSubLimitService` (hourly at :30 and from every response) tracks Twitch's `max_total_cost` per app for logs and
   `/health`.
 
@@ -118,8 +121,9 @@ query parameter says which app a message belongs to.
 
 - The client secret is never stored or logged – only an HMAC-SHA256 of `clientId:clientSecret` (keyed with the
   webhook secret) next to the token. The app JSON holds no token.
-- Only IDENTIFY/RESUME can renew a token (there is no stored secret): `AppTokenRenewalService` (hourly at :15) sends
-  RECONNECT (4012) to apps whose token expires within a day; their RESUME renews it, RESUMED hands it over.
+- Only IDENTIFY/RESUME can renew a token (there is no stored secret): `AppTokenRenewalService` (hourly at :15, on every
+  instance for its own sockets) sends RECONNECT (4012) to apps whose token expires within a day; their RESUME renews it,
+  RESUMED hands it over.
 - Background work gets the token with `AppAuthenticator.getAppAccessToken(clientId)` – `null` means it already
   logged, abort. Managers take the token as a parameter.
 

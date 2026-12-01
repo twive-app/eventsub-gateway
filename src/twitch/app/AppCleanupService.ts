@@ -1,5 +1,6 @@
 import {Autowired, Bean, Cron} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {LogFields, Logger} from "@core/logging/Logger.ts";
 import type {SessionStore} from "@gateway/session/SessionStore.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
@@ -8,6 +9,8 @@ import type {EventSubConduitManager} from "@twitch/eventsub/EventSubConduitManag
 import type {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
 
 const dayMs: number = 24 * 60 * 60 * 1000;
+// The lock of a run stays at least a minute – an instance whose clock is a little behind doesn't clean up again.
+const jobLockHoldMs: number = 60000;
 
 /**
  * Cleans up apps without a client: after GATEWAY_INACTIVE_APP_DAYS their conduit is deleted (Twitch stops sending
@@ -34,23 +37,31 @@ export class AppCleanupService {
     private eventSubLimitService!: EventSubLimitService;
 
     @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
-    /** Hourly: apps with a session count as active, the others are deactivated or removed once inactive too long. */
+    /**
+     * Hourly, once across every instance: apps with a session count as active, the others are deactivated or removed
+     * once inactive too long.
+     */
     @Cron("0 0 * * * *")
     public async cleanUpInactiveApps(): Promise<void> {
         const {inactiveAppDays, appRetentionDays}: ConfigValues["gateway"] = this.configManager.get().gateway;
         if (inactiveAppDays === 0 && appRetentionDays === 0) return;
 
-        for (const clientId of await this.appStore.getClientIds()) {
-            try {
-                await this.checkApp(clientId, inactiveAppDays, appRetentionDays);
-            } catch (error) {
-                this.logger.error("APP", "Inactivity check failed", {
-                    id: clientId,
-                }, error);
+        await this.lockService.tryRun(["jobs", "cleanup"], async (): Promise<void> => {
+            for (const clientId of await this.appStore.getClientIds()) {
+                try {
+                    await this.checkApp(clientId, inactiveAppDays, appRetentionDays);
+                } catch (error) {
+                    this.logger.error("APP", "Inactivity check failed", {
+                        id: clientId,
+                    }, error);
+                }
             }
-        }
+        }, jobLockHoldMs);
     }
 
     /** One app: refresh its activity while it has a session, otherwise remove or deactivate it after its cutoff. */

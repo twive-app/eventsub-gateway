@@ -1,7 +1,9 @@
 import {spyOn, type Mock} from "bun:test";
 import type {BunRequest} from "bun";
+import {BeanManager} from "@core/bean/BeanManager.ts";
 import type {ConfigValues} from "@core/config/ConfigManager.ts";
 import {HttpClient} from "@core/http/HttpClient.ts";
+import {LockService} from "@core/lock/LockService.ts";
 import {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
@@ -26,6 +28,7 @@ import {EventSubWebhookController} from "@twitch/eventsub/EventSubWebhookControl
 import {EventSubWebhookStore} from "@twitch/eventsub/EventSubWebhookStore.ts";
 import {loadConfig, provideBean} from "../helpers.ts";
 import {ConfigManagerMockup} from "./ConfigManagerMockup.ts";
+import {LockStoreMockup} from "./LockStoreMockup.ts";
 import {LoggerMockup} from "./LoggerMockup.ts";
 import {RedisClientMockup} from "./RedisClientMockup.ts";
 import {TwitchMockup} from "./TwitchMockup.ts";
@@ -40,12 +43,15 @@ export interface Dispatched {
 /**
  * Everything of the gateway that talks to Twitch, wired with fresh beans against a TwitchMockup: real HTTP client,
  * Twitch client, conduit and subscription managers, webhook controller and message handler. Stand-ins only where
- * Redis or sockets would be needed: the stores use RedisClientMockup, dispatches are recorded, sessions are a set.
+ * Redis or sockets would be needed: the stores use RedisClientMockup, locks LockStoreMockup, dispatches are recorded,
+ * sessions are a set. A second GatewayMockup that shares the first one's Redis, locks and Twitch is a second instance.
  */
 export class GatewayMockup {
     public readonly twitch: TwitchMockup;
     public readonly logger: LoggerMockup = new LoggerMockup();
-    public readonly redis: RedisClientMockup = new RedisClientMockup();
+    public readonly redis: RedisClientMockup;
+    public readonly locks: LockStoreMockup;
+    public readonly instanceId: string = crypto.randomUUID();
     public readonly dispatched: Dispatched[] = [];
     // Apps with a connected or resumable session (for the inactivity cleanup).
     public readonly appsWithSessions: Set<string> = new Set<string>();
@@ -65,11 +71,22 @@ export class GatewayMockup {
     public readonly webhookController: EventSubWebhookController = new EventSubWebhookController();
     public readonly subscriptionController: EventSubSubscriptionController = new EventSubSubscriptionController();
 
-    private readonly fetchSpy: Mock<typeof fetch>;
+    // Only the first instance replaces fetch – a second one that shares its Twitch uses the same spy.
+    private readonly fetchSpy: Mock<typeof fetch> | null;
 
-    /** `twitch` of an earlier GatewayMockup simulates a restart: same Twitch, fresh process and an empty Redis. */
-    public constructor(env: Record<string, string | undefined> = {}, twitch: TwitchMockup = new TwitchMockup()) {
-        this.twitch = twitch;
+    /**
+     * `twitch` of an earlier GatewayMockup simulates a restart: same Twitch, fresh process and an empty Redis.
+     * `sharedWith` is a second instance running at the same time: same Twitch, Redis and locks, its own beans – the
+     * webhooks keep going to the first one.
+     */
+    public constructor(
+        env: Record<string, string | undefined> = {},
+        twitch: TwitchMockup = new TwitchMockup(),
+        sharedWith?: GatewayMockup,
+    ) {
+        this.twitch = sharedWith?.twitch ?? twitch;
+        this.redis = sharedWith?.redis ?? new RedisClientMockup();
+        this.locks = sharedWith?.locks ?? new LockStoreMockup();
         const config: ConfigValues = loadConfig(env);
         const beans: Record<string, object> = {
             configManager: new ConfigManagerMockup(config),
@@ -95,6 +112,9 @@ export class GatewayMockup {
             eventSubReconcileService: new EventSubReconcileService(),
             eventSubPublicSubscriptionManager: this.publicSubscriptionManager,
             eventSubMessageHandler: new EventSubMessageHandler(),
+            lockStore: this.locks,
+            lockService: new LockService(),
+            instanceManager: {instanceId: this.instanceId},
             sessionDispatcher: {
                 dispatch: (app: string, event: string, data: unknown): void => {
                     this.dispatched.push({app, event, data});
@@ -104,7 +124,13 @@ export class GatewayMockup {
         };
         // Every bean resolves its @Autowired fields on first access – so all of them are registered before any use.
         for (const [token, bean] of Object.entries(beans)) provideBean(token, bean);
+        // Resolved right away, so these beans keep this set even when a second instance registers its own.
+        for (const [token, bean] of Object.entries(beans)) BeanManager.triggerGetters(token, bean);
 
+        if (sharedWith) {
+            this.fetchSpy = null;
+            return;
+        }
         this.twitch.deliverTo((request: Request): Promise<Response> =>
             this.webhookController.handleCallback(request as BunRequest),
         );
@@ -149,8 +175,8 @@ export class GatewayMockup {
         }
     }
 
-    /** Puts the real fetch back. */
+    /** Puts the real fetch back (the first instance does). */
     public dispose(): void {
-        this.fetchSpy.mockRestore();
+        this.fetchSpy?.mockRestore();
     }
 }

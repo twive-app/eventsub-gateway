@@ -60,6 +60,7 @@ export class AppAuthFailureLimiter {
     }
 
     /** Forgets finished windows every minute so the map doesn't grow. */
+    // Every instance, no lock: the failures are counted per process.
     @Cron("0 * * * * *")
     public removeExpired(): void {
         const now: number = Date.now();

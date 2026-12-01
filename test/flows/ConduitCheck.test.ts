@@ -50,6 +50,8 @@ describe("the conduit check every 5 minutes", (): void => {
         expect(gateway.logger.messages("info")).toContain("Shard pointed to the webhook again, waiting for Twitch to verify it");
         expect(gateway.logger.messages("success")).not.toContain("Shard verified by Twitch, delivers to the webhook again");
 
+        // Five minutes later – the lock of the last run is gone.
+        gateway.locks.expireAll();
         await gateway.appConduitCheckService.checkConduits();
         expect(gateway.logger.messages("success")).toContain("Shard verified by Twitch, delivers to the webhook again");
     });
@@ -63,12 +65,15 @@ describe("the conduit check every 5 minutes", (): void => {
         expect(gateway.twitch.conduitsOf(clientId)[0].shard?.status).toBe("webhook_callback_verification_failed");
         expect(gateway.logger.messages("error")).toEqual([]);
 
-        // Set again, failed again – no hiccup anymore.
+        // Set again, failed again – no hiccup anymore. Every run five minutes after the last one.
+        gateway.locks.expireAll();
         await gateway.appConduitCheckService.checkConduits();
         expect(gateway.logger.messages("error")).toEqual([error]);
 
         gateway.twitch.setUnreachable(false);
+        gateway.locks.expireAll();
         await gateway.appConduitCheckService.checkConduits();
+        gateway.locks.expireAll();
         await gateway.appConduitCheckService.checkConduits();
         expect(gateway.logger.messages("success")).toContain("Shard verified by Twitch, delivers to the webhook again");
         expect(await cheerArrives()).toBe(true);

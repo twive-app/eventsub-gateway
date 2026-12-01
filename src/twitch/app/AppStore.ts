@@ -56,6 +56,8 @@ const publicSubscriptionSchema = z.object({
 /** A subscription an app requested for any channel (no authorization needed) – recreated on every new conduit. */
 export type PublicSubscription = z.infer<typeof publicSubscriptionSchema>;
 
+const revokedAtSchema = z.number();
+
 const appTokenSchema = z.object({
     secretHash: z.string(),
     accessToken: z.string(),
@@ -178,7 +180,8 @@ export class AppStore {
         ], [String(cutoff), clientId]);
 
         const removed: App | null = this.redisClient.parse(raw, appSchema);
-        // Unknown from now on – its webhooks are refused without a Redis call each.
+        // Unknown from now on – its webhooks are refused (after one look at Redis: another instance may have set it up
+        // again).
         if (removed) this.conduitIds.set(clientId, null);
         return removed;
     }
@@ -224,6 +227,16 @@ export class AppStore {
     /** Forgets a public subscription; false if the app never requested it. */
     public async removePublicSubscription(clientId: string, key: string): Promise<boolean> {
         return await this.redisClient.deleteHashField(RedisKeys.twitch.appPublicSubscriptions(clientId), key);
+    }
+
+    /** Remembers when a user revoked the app – for `ttlSeconds`, shared by every instance. */
+    public async markRevoked(clientId: string, userId: string, revokedAt: number, ttlSeconds: number): Promise<void> {
+        await this.redisClient.set<number>(RedisKeys.twitch.appRevocation(clientId, userId), revokedAt, ttlSeconds);
+    }
+
+    /** When a user last revoked the app, or null if not within the remembered time. */
+    public async getRevokedAt(clientId: string, userId: string): Promise<number | null> {
+        return await this.redisClient.get(RedisKeys.twitch.appRevocation(clientId, userId), revokedAtSchema);
     }
 
     /** Removes a user that revoked the authorization. */

@@ -183,6 +183,7 @@ export class ConnectionRegistry {
     }
 
     /** Every 5 s: closes connections without IDENTIFY/RESUME in time (4003) or without heartbeat (4008). */
+    // Every instance, no lock: it checks the sockets of this process.
     @Cron("*/5 * * * * *")
     public async checkTimeouts(): Promise<void> {
         const timeout: number = this.configManager.get().gateway.heartbeatInterval * heartbeatToleranceFactor;

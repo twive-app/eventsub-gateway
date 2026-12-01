@@ -32,6 +32,7 @@ export class AppTokenRenewalService {
      * Hourly (quarter past, apart from the cleanup and the limit check): reconnects the clients of apps whose token
      * expires soon.
      */
+    // Every instance, no lock: RECONNECT only reaches the sockets of this process.
     @Cron("0 15 * * * *")
     public async renewExpiringTokens(): Promise<void> {
         for (const clientId of await this.appStore.getClientIds()) {

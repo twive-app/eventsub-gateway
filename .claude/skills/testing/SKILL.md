@@ -91,6 +91,10 @@ gateway.dispose();                                            // afterEach: puts
 - Background work after a webhook runs on its own – wait with `gateway.waitFor(condition)`, never with a fixed sleep.
 - A restart: `new GatewayMockup({}, gateway.twitch)` – same Twitch, fresh process and an empty Redis.
 - `gateway.appsWithSessions.add(clientId)` makes an app count as connected (conduit check, cleanup).
+- Locks run for real (`LockService`) on `LockStoreMockup` (`gateway.locks`). A job keeps its lock a while after a run
+  (`holdMs`) – before running it again in the same test, `gateway.locks.expireAll()` lets that time pass.
+- Two instances at once: `new GatewayMockup({}, first.twitch, first)` – same Twitch, Redis and locks, its own beans;
+  the webhooks keep going to the first one (`test/flows/MultiInstance.test.ts`).
 
 ## Integration tests: `TestRedis`
 

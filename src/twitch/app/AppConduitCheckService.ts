@@ -1,10 +1,14 @@
 import {Autowired, Bean, Cron} from "@core/bean/BeanDecorators.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {SessionStore} from "@gateway/session/SessionStore.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
 import type {AppSetupService} from "@twitch/app/AppSetupService.ts";
 import type {App, AppStore} from "@twitch/app/AppStore.ts";
 import type {EventSubConduitCheck, EventSubConduitManager} from "@twitch/eventsub/EventSubConduitManager.ts";
+
+// The lock of a run stays at least a minute – an instance whose clock is a little behind doesn't check again.
+const jobLockHoldMs: number = 60000;
 
 /**
  * Every 5 minutes, for apps with clients: re-enables a shard Twitch disabled, sets up a conduit Twitch deleted and
@@ -29,20 +33,27 @@ export class AppConduitCheckService {
     private appSetupService!: AppSetupService;
 
     @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
-    /** Checks the conduit of every app – a failing app doesn't stop the others. */
+    /**
+     * Checks the conduit of every app – once per run across every instance; a failing app doesn't stop the others.
+     */
     @Cron("0 */5 * * * *")
     public async checkConduits(): Promise<void> {
-        for (const clientId of await this.appStore.getClientIds()) {
-            try {
-                await this.checkConduit(clientId);
-            } catch (error) {
-                this.logger.error("CONDUIT", "Conduit check failed", {
-                    app: clientId,
-                }, error);
+        await this.lockService.tryRun(["jobs", "conduit-check"], async (): Promise<void> => {
+            for (const clientId of await this.appStore.getClientIds()) {
+                try {
+                    await this.checkConduit(clientId);
+                } catch (error) {
+                    this.logger.error("CONDUIT", "Conduit check failed", {
+                        app: clientId,
+                    }, error);
+                }
             }
-        }
+        }, jobLockHoldMs);
     }
 
     /** The check of one app – only while it has a client (connected or about to RESUME). */

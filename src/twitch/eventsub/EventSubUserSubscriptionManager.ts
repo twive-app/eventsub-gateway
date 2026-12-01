@@ -5,6 +5,7 @@ import type {
     RESTPostEventSubSubscriptionRequestBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import {GatewayDispatchEvent, GatewayProtocol} from "@gateway/GatewayProtocol.ts";
 import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
@@ -19,8 +20,9 @@ import type {EventSubSubscriptionManager, SubscribeOutcome} from "@twitch/events
 // Twitch's maximum of user ids per Get Authorization By User request.
 const authorizationBatchSize: number = 10;
 
-// How long a revoke is remembered – longer than any restore that read the user's scopes before it.
-const revocationMemoryMs: number = 60 * 60 * 1000;
+// How long a revoke is remembered (in Redis, for every instance) – longer than any restore that read the user's scopes
+// before it.
+const revocationMemorySeconds: number = 60 * 60;
 
 /** Data of USER_SUBSCRIBED: a user's subscriptions are set up – which events now arrive for it, which failed. */
 export interface UserSubscribed {
@@ -53,7 +55,8 @@ export interface RestoredUsers {
 
 /**
  * The subscriptions of the users who authorized the app: grant, revoke, resync and restore – one user's work strictly
- * in order. The reconcile after the bot or the subscription types changed is in EventSubReconcileService.
+ * in order, across every instance. The reconcile after the bot or the subscription types changed is in
+ * EventSubReconcileService.
  */
 @Bean()
 export class EventSubUserSubscriptionManager {
@@ -79,13 +82,16 @@ export class EventSubUserSubscriptionManager {
     private sessionDispatcher!: SessionDispatcher;
 
     @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
-    // clientId:userId → tail of that user's grant, revoke and restore work, so none of them overtakes another.
+    // clientId:userId → tail of that user's grant, revoke and restore work in this process, so none of them overtakes
+    // another; the lock of the user keeps other instances out meanwhile.
     private readonly userTasks: Map<string, Promise<void>> = new Map<string, Promise<void>>();
-    // clientId:userId → when its revoke was processed, oldest first – a restore that read the scopes before skips it.
-    private readonly revokedAt: Map<string, number> = new Map<string, number>();
     // clientId:userId with a resync queued but not started – the revocations of one user's subscriptions share it.
+    // Per instance: one that reached another instance resyncs there once more, which only finds nothing missing.
     private readonly queuedResyncs: Set<string> = new Set<string>();
 
     /** A user authorized the app (user.authorization.grant): subscribe to everything the granted scopes allow. */
@@ -209,8 +215,8 @@ export class EventSubUserSubscriptionManager {
 
                 // In the user's queue: a grant or revoke running now finishes first, one arriving later waits.
                 await this.runForUser(app.clientId, userId, "restore", async (): Promise<void> => {
-                    // Revoked after the scopes were read – they are stale.
-                    if ((this.revokedAt.get(`${app.clientId}:${userId}`) ?? 0) >= readAt) return;
+                    // Revoked after the scopes were read (on any instance) – they are stale.
+                    if ((await this.appStore.getRevokedAt(app.clientId, userId) ?? 0) >= readAt) return;
                     await this.subscribeUser(app, accessToken, userId, scopes, existingSubs);
                 });
             }
@@ -219,12 +225,13 @@ export class EventSubUserSubscriptionManager {
     }
 
     /**
-     * Runs the work of one user (grant, revoke, restore) strictly in arrival order; different users run in parallel.
+     * Runs the work of one user (grant, revoke, restore) strictly in arrival order, under the user's lock so no other
+     * instance works on it meanwhile; different users run in parallel.
      */
     private runForUser(clientId: string, userId: string, kind: string, task: () => Promise<void>): Promise<void> {
         const key: string = `${clientId}:${userId}`;
         const next: Promise<void> = (this.userTasks.get(key) ?? Promise.resolve()).then(
-            task,
+            (): Promise<void> => this.lockService.run(["apps", clientId, "users", userId], task),
         ).catch((error: unknown): void => {
             this.logger.error("EVENTSUB", `Could not process the authorization ${kind}`, {
                 app: clientId,
@@ -241,15 +248,7 @@ export class EventSubUserSubscriptionManager {
 
     /** A user revoked the app: forget it, and remember the revoke for restores that read its scopes before. */
     private async forgetUser(clientId: string, userId: string): Promise<void> {
-        const now: number = Date.now();
-        for (const [key, at] of this.revokedAt) {
-            if (now - at < revocationMemoryMs) break;
-            this.revokedAt.delete(key);
-        }
-        const key: string = `${clientId}:${userId}`;
-        this.revokedAt.delete(key);
-        this.revokedAt.set(key, now);
-
+        await this.appStore.markRevoked(clientId, userId, Date.now(), revocationMemorySeconds);
         await this.appStore.removeAuthorizedUser(clientId, userId);
     }
 

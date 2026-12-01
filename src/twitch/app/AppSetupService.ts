@@ -1,5 +1,6 @@
 import type {RESTPostEventSubSubscriptionRequestBody} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {App, AppStore} from "@twitch/app/AppStore.ts";
 import type {ClientCredentials} from "@twitch/app/AppAuthenticator.ts";
@@ -23,7 +24,7 @@ type SetupRun = Promise<AppSetupResult | null>;
 
 /**
  * Sets up an application – conduit, authorization subscriptions, user subscriptions – on IDENTIFY and for a repair, one
- * at a time per app.
+ * at a time per app across every instance.
  */
 @Bean()
 export class AppSetupService {
@@ -49,9 +50,13 @@ export class AppSetupService {
     private eventSubScopeService!: EventSubScopeService;
 
     @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
-    // One setup per app at a time – parallel IDENTIFY`s of the same app and the repairs of the conduit check share it.
+    // One setup per app at a time – parallel IDENTIFY`s of the same app in this process and the repairs of the conduit
+    // check share it; the app's setup lock makes another instance wait for it.
     private readonly setupLocks: Map<string, SetupRun> = new Map<string, SetupRun>();
 
     /**
@@ -136,14 +141,17 @@ export class AppSetupService {
         return result !== null;
     }
 
-    /** Runs the setup of an app, or joins the one running for it. */
+    /**
+     * Runs the setup of an app, or joins the one running for it in this process. A setup on another instance runs
+     * first – each step reads the app again, so the setup after it finds the conduit instead of creating a second one.
+     */
     private async shareSetup(
         clientId: string,
         setup: () => SetupRun,
     ): SetupRun {
         let running: SetupRun | undefined = this.setupLocks.get(clientId);
         if (!running) {
-            running = setup().finally((): void => {
+            running = this.lockService.run(["apps", clientId, "setup"], setup).finally((): void => {
                 this.setupLocks.delete(clientId);
             });
             this.setupLocks.set(clientId, running);

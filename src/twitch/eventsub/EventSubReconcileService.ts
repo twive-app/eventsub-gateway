@@ -1,5 +1,6 @@
 import type {EventSubSubscription} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {App, AppStore, PublicSubscription} from "@twitch/app/AppStore.ts";
 import type {EventSubScopeService} from "@twitch/eventsub/EventSubScopeService.ts";
@@ -9,7 +10,7 @@ import type {EventSubUserSubscriptionManager} from "@twitch/eventsub/EventSubUse
 
 /**
  * Brings the subscriptions of an app in line after the bot or the subscription types changed: deletes what no longer
- * fits, then restores the users – one run per app at a time.
+ * fits, then restores the users – one run per app at a time across every instance.
  */
 @Bean()
 export class EventSubReconcileService {
@@ -26,9 +27,13 @@ export class EventSubReconcileService {
     private eventSubUserSubscriptionManager!: EventSubUserSubscriptionManager;
 
     @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
-    // One reconcile per app at a time; a change during a run queues exactly one more run.
+    // One reconcile per app at a time in this process; a change during a run queues exactly one more run. The app's
+    // reconcile lock keeps the runs of other instances apart.
     private readonly reconcileRuns: Map<string, Promise<void>> = new Map<string, Promise<void>>();
     private readonly reconcileQueue: Map<string, string> = new Map<string, string>();
 
@@ -56,7 +61,11 @@ export class EventSubReconcileService {
         while (next !== undefined) {
             this.reconcileQueue.delete(clientId);
             try {
-                await this.reconcileOnce(clientId, next);
+                // The token of this run – `next` changes when another one is queued meanwhile.
+                const token: string = next;
+                await this.lockService.run(["apps", clientId, "reconcile"], (): Promise<void> =>
+                    this.reconcileOnce(clientId, token),
+                );
             } catch (error) {
                 this.logger.error("EVENTSUB", "Could not reconcile the subscriptions", {
                     app: clientId,

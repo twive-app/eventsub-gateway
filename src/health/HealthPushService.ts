@@ -33,6 +33,7 @@ export class HealthPushService {
     }
 
     /** Ticks every second and pushes once the interval has passed (the first push right after the start). */
+    // Every instance, no lock: each one reports its own health.
     @Cron("* * * * * *")
     public async tick(): Promise<void> {
         const {pushUrl, pushInterval}: ConfigValues["health"] = this.configManager.get().health;

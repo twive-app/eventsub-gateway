@@ -1,0 +1,72 @@
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import type {App} from "@twitch/app/AppStore.ts";
+import {GatewayMockup} from "../mockups/GatewayMockup.ts";
+
+const clientId: string = "gp762nuuoqcoxypju8c569th9wz7q5";
+const secret: string = "client-secret";
+const bot: string = "999";
+// Two gateway instances on one Redis and one Twitch – the webhooks reach the first one.
+let first: GatewayMockup;
+let second: GatewayMockup;
+
+beforeEach((): void => {
+    first = new GatewayMockup();
+    second = new GatewayMockup({}, first.twitch, first);
+    first.twitch.registerApp(clientId, secret);
+});
+
+afterEach((): void => {
+    second.dispose();
+    first.dispose();
+});
+
+describe("two instances on one Redis", (): void => {
+    test("IDENTIFY of the same app on both at once creates one conduit, not two", async (): Promise<void> => {
+        const [onFirst, onSecond]: (App | null)[] = await Promise.all([
+            first.identify(clientId, secret, bot),
+            second.identify(clientId, secret, bot),
+        ]);
+
+        expect(first.twitch.conduitsOf(clientId)).toHaveLength(1);
+        expect(onFirst?.conduitId).toBe(first.twitch.conduitsOf(clientId)[0].id);
+        expect(onSecond?.conduitId).toBe(onFirst?.conduitId ?? "");
+        expect(first.twitch.count("POST /eventsub/conduits")).toBe(1);
+        expect(first.locks.acquired.get(`apps:${clientId}:setup`)).toBe(2);
+    });
+
+    test("a revoke on one instance stops a restore on the other that read the scopes before", async (): Promise<void> => {
+        await first.identify(clientId, secret, bot);
+        await first.twitch.authorize(clientId, "111", ["bits:read"]);
+        await first.waitFor((): boolean => first.twitch.subscriptionSummary(clientId).includes("channel.cheer 111"));
+        // The next IDENTIFY – on the second instance – sets up a new conduit and restores every user.
+        first.twitch.deleteConduitExternally(first.twitch.conduitsOf(clientId)[0].id);
+
+        first.twitch.interruptAfter("GET /authorization/users", async (): Promise<void> => {
+            // The revoke reaches the first instance's webhook while the second one restores.
+            await first.twitch.revoke(clientId, "111");
+            await first.waitFor(async (): Promise<boolean> =>
+                !(await first.appStore.getAuthorizedUsers(clientId)).includes("111"),
+            );
+        });
+        await second.identify(clientId, secret, bot);
+        await Bun.sleep(20);
+
+        expect(await second.appStore.getAuthorizedUsers(clientId)).not.toContain("111");
+        expect(first.twitch.subscriptionSummary(clientId).filter((entry: string): boolean => entry.endsWith(" 111")))
+            .toEqual([]);
+    });
+
+    test("the background jobs run on one instance only", async (): Promise<void> => {
+        await first.identify(clientId, secret, bot);
+        first.appsWithSessions.add(clientId);
+        second.appsWithSessions.add(clientId);
+        const shardChecks: number = first.twitch.count("GET /eventsub/conduits/shards");
+
+        await Promise.all([
+            first.appConduitCheckService.checkConduits(),
+            second.appConduitCheckService.checkConduits(),
+        ]);
+
+        expect(first.twitch.count("GET /eventsub/conduits/shards") - shardChecks).toBe(1);
+    });
+});

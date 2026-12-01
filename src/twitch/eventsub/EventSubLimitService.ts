@@ -71,6 +71,7 @@ export class EventSubLimitService {
     }
 
     /** Hourly (half past, apart from the cleanup): asks Twitch for the usage of every app with a valid token. */
+    // Every instance, no lock: the usage is a cache of this process for its /health and logs.
     @Cron("0 30 * * * *")
     public async refreshUsages(): Promise<void> {
         for (const clientId of await this.appStore.getClientIds()) {
