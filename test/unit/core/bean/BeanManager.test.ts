@@ -5,7 +5,7 @@ import "@gateway/session/SessionStore.ts";
 import {OnRedisReady} from "@core/bean/BeanDecorators.ts";
 import {BeanManager, type BoundHandler} from "@core/bean/BeanManager.ts";
 import {provideBean} from "../../../helpers.ts";
-import {LoggerMockup} from "../../../mockups/LoggerMockup.ts";
+import {type LogEntry, LoggerMockup} from "../../../mockups/LoggerMockup.ts";
 
 /** A bean with a listener that runs when Redis is reachable. */
 class ReadyListener {
@@ -52,8 +52,13 @@ describe("BeanManager events", (): void => {
 
         await BeanManager.emit("redis:ready");
 
+        // Only SessionStore's failure is asserted – other test files may have loaded more beans with listeners.
+        const failed: unknown[] = logger.entries
+            .filter((entry: LogEntry): boolean => entry.message === "Event listener failed")
+            .map((entry: LogEntry): unknown => entry.fields?.listener);
         expect(listener.runs).toBe(1);
-        expect(logger.messages("error")).toEqual(["Event listener failed"]);
+        expect(failed).toContain("SESSIONSTORE.detachPreviousRun");
+        expect(failed).not.toContain("READYLISTENER.onReady");
     });
 });
 
