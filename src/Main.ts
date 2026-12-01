@@ -67,7 +67,6 @@ export class Main {
         this.logger.info("SYSTEM", "Starting", {
             version: packageJson.version || "unknown",
             bun: Bun.version,
-            instance: this.instanceManager.instanceId,
         });
     }
 
