@@ -1,4 +1,8 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import {BeanManager} from "@core/bean/BeanManager.ts";
+import {InstanceManager} from "@core/instance/InstanceManager.ts";
+import {InstanceStore} from "@core/instance/InstanceStore.ts";
+import {RedisPubSubClient} from "@core/redis/RedisPubSubClient.ts";
 import type {GatewayPayload} from "@gateway/GatewayProtocol.ts";
 import type {LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
 import {ConnectionStore, type ClaimResult} from "@gateway/connection/ConnectionStore.ts";
@@ -157,5 +161,150 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         await settle([client], 1);
 
         expect(client.received).toEqual([3]);
+    });
+});
+
+/** The beans of one gateway instance and the sockets it has. */
+interface TestInstance {
+    instanceManager: InstanceManager;
+    connections: ConnectionStore;
+    sessions: SessionStore;
+    dispatcher: SessionDispatcher;
+    live: Map<string, Client>;
+}
+
+describe.skipIf(!TestRedis.available)("SessionDispatcher across instances", (): void => {
+    let redis: TestRedis;
+    let pubSub: RedisPubSubClient;
+
+    /**
+     * The beans of one instance, each bound to the others of its set. A message from another instance is handled by the
+     * bean set registered last – as in a real process, where every class has one bean – so start the receiver last.
+     */
+    function startInstance(): TestInstance {
+        const live: Map<string, Client> = new Map<string, Client>();
+        const instanceManager: InstanceManager = new InstanceManager();
+        provideBean("instanceManager", instanceManager);
+        const connections: ConnectionStore = new ConnectionStore();
+        provideBean("connectionStore", connections);
+        const sessions: SessionStore = new SessionStore();
+        provideBean("sessionStore", sessions);
+        provideBean("connectionRegistry", {
+            get: (connectionId: string): LocalConnection | undefined => live.get(connectionId)?.connection,
+            send: (connection: LocalConnection, frame: GatewayPayload | string): boolean => {
+                const payload: GatewayPayload = typeof frame === "string" ? JSON.parse(frame) as GatewayPayload : frame;
+                live.get(connection.connectionId)?.received.push(payload.s ?? -1);
+                return true;
+            },
+        });
+        const dispatcher: SessionDispatcher = new SessionDispatcher();
+        provideBean("sessionDispatcher", dispatcher);
+        for (const bean of [instanceManager, connections, sessions, dispatcher]) BeanManager.triggerGetters("test", bean);
+        return {
+            instanceManager,
+            connections,
+            sessions,
+            dispatcher,
+            live,
+        };
+    }
+
+    /** A session with a live connection on this instance. */
+    async function connect(
+        instance: TestInstance,
+        connectionId: string,
+    ): Promise<Client & {session: GatewaySessionData}> {
+        await instance.connections.createPending(connectionId, "203.0.113.5");
+        const claim: ClaimResult = await instance.connections.claimPending(connectionId);
+        if (claim.status !== "claimed") throw new Error("not claimed");
+
+        const session: GatewaySessionData = await instance.sessions.create(app, null, claim.pending);
+        const client: Client = {
+            received: [],
+            connection: {
+                connectionId,
+                clientId: app,
+                sessionId: session.sessionId,
+                sequence: 0,
+                pendingDeliveries: 0,
+                delivery: Promise.resolve(),
+            } as unknown as LocalConnection,
+        };
+        instance.live.set(connectionId, client);
+        return {...client, session};
+    }
+
+    /** Waits until the client got `count` frames, then a moment longer for anything sent twice. */
+    async function settle(client: Client, count: number): Promise<void> {
+        const deadline: number = Date.now() + 3000;
+        while (client.received.length < count && Date.now() < deadline) await Bun.sleep(5);
+        await Bun.sleep(30);
+    }
+
+    beforeAll(async (): Promise<void> => {
+        redis = await TestRedis.connect();
+    });
+
+    beforeEach((): void => {
+        redis.reset();
+        pubSub = new RedisPubSubClient();
+        provideBean("redisPubSubClient", pubSub);
+        provideBean("instanceStore", new InstanceStore());
+        provideBean("appStore", {getClientIds: async (): Promise<string[]> => []});
+        provideBean("lockService", {});
+    });
+
+    afterEach(async (): Promise<void> => {
+        pubSub.close();
+        await redis.clear();
+    });
+
+    afterAll(async (): Promise<void> => {
+        await redis.close();
+    });
+
+    test("an event dispatched on one instance reaches the socket on the other – once and in order", async (): Promise<void> => {
+        const webhooks: TestInstance = startInstance();
+        const sockets: TestInstance = startInstance();
+        await sockets.instanceManager.register();
+        const client: Client = await connect(sockets, "c1");
+
+        for (let i: number = 0; i < 20; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        await settle(client, 20);
+
+        expect(client.received).toEqual(Array.from({length: 20}, (_: unknown, i: number): number => i + 1));
+    });
+
+    test("sockets on both instances get the same events, each from its own instance", async (): Promise<void> => {
+        const webhooks: TestInstance = startInstance();
+        const local: Client = await connect(webhooks, "c1");
+        const sockets: TestInstance = startInstance();
+        await sockets.instanceManager.register();
+        const remote: Client = await connect(sockets, "c2");
+
+        for (let i: number = 0; i < 5; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        await settle(local, 5);
+        await settle(remote, 5);
+
+        expect(local.received).toEqual([1, 2, 3, 4, 5]);
+        expect(remote.received).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    test("a lost message – the other instance wasn't listening – arrives with the next heartbeat", async (): Promise<void> => {
+        const webhooks: TestInstance = startInstance();
+        // Not registered: its inbox has no listener, every message to it is lost.
+        const sockets: TestInstance = startInstance();
+        const client: Client & {session: GatewaySessionData} = await connect(sockets, "c1");
+
+        for (let i: number = 0; i < 3; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        await Bun.sleep(50);
+        expect(client.received).toEqual([]);
+
+        // The heartbeat reports the session's sequence – GatewayHandler then catches the socket up.
+        expect(await sockets.connections.heartbeat(app, "c1", client.session.sessionId)).toBe(3);
+        sockets.dispatcher.catchUp(client.connection);
+        await settle(client, 3);
+
+        expect(client.received).toEqual([1, 2, 3]);
     });
 });

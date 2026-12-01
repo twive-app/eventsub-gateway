@@ -52,6 +52,7 @@ let abandoned: number;
 let replaced: string[];
 let storedTypes: (string[] | null | undefined)[];
 let metrics: MetricsRegistry;
+let caughtUp: string[];
 
 /** A new open connection of `address`. */
 function connect(connectionId: string = "c1"): TestConnection {
@@ -115,12 +116,12 @@ function wire(env: Record<string, string> = {}): void {
         releasePending: async (): Promise<void> => {
             released++;
         },
-        heartbeat: async (): Promise<void> => undefined,
+        heartbeat: async (): Promise<number | null> => sequence,
     });
     provideBean("sessionStore", {
         create: async (id: string, events: Set<string> | null): Promise<GatewaySessionData> => {
             onSessionCreated();
-            return {sessionId, clientId: id, events: events ? [...events] : null, createdAt: 0, connectionId: "c1"};
+            return {sessionId, clientId: id, events: events ? [...events] : null, createdAt: 0, connectionId: "c1", instanceId: "instance-1"};
         },
         getSequence: async (): Promise<number | null> => sequence,
         attach: async (): Promise<AttachedSession | null> => attached,
@@ -140,7 +141,12 @@ function wire(env: Record<string, string> = {}): void {
             return credentials;
         },
     });
-    provideBean("sessionDispatcher", {catchUp: (): void => undefined});
+    caughtUp = [];
+    provideBean("sessionDispatcher", {
+        catchUp: (connection: LocalConnection): void => {
+            caughtUp.push(connection.connectionId);
+        },
+    });
     provideBean("appBotUserService", {updateBotUser: async (): Promise<BotUserUpdate | null> => botUser});
     provideBean("appSetupService", {
         updateSubscriptionTypes: async (_id: string, types: string[] | null | undefined): Promise<boolean> => {
@@ -163,7 +169,7 @@ beforeEach((): void => {
     botUser = {botUserId: null, changed: false};
     setupResult = app;
     sequence = 3;
-    attached = {buffer: [dispatch(1), dispatch(2), dispatch(3)], previousConnectionId: null};
+    attached = {buffer: [dispatch(1), dispatch(2), dispatch(3)], previousConnectionId: null, previousInstanceId: null};
     onSessionCreated = (): void => undefined;
     released = 0;
     destroyed = [];
@@ -351,7 +357,7 @@ describe("GatewayHandler RESUME", (): void => {
     });
 
     test("a buffer that no longer reaches back to seq: INVALID_SESSION, IDENTIFY again", async (): Promise<void> => {
-        attached = {buffer: [dispatch(3)], previousConnectionId: null};
+        attached = {buffer: [dispatch(3)], previousConnectionId: null, previousInstanceId: null};
         const client: TestConnection = connect();
         await handler.resume(client.connection, {clientId, clientSecret: "secret", sessionId, seq: 1});
 
@@ -364,11 +370,42 @@ describe("GatewayHandler RESUME", (): void => {
 
     test("the connection that held the session until now is replaced", async (): Promise<void> => {
         connect("c0");
-        attached = {buffer: [], previousConnectionId: "c0"};
+        attached = {buffer: [], previousConnectionId: "c0", previousInstanceId: "instance-1"};
         const client: TestConnection = connect("c1");
         await handler.resume(client.connection, {clientId, clientSecret: "secret", sessionId, seq: 3});
 
         expect(replaced).toEqual(["c0"]);
         expect(client.sent.at(-1)?.t).toBe("RESUMED");
+    });
+});
+
+describe("GatewayHandler HEARTBEAT", (): void => {
+    /** An identified connection that has sent events up to `seq`. */
+    function identifiedAt(seq: number): TestConnection {
+        const client: TestConnection = connect();
+        client.connection.clientId = clientId;
+        client.connection.sessionId = sessionId;
+        client.connection.sequence = seq;
+        return client;
+    }
+
+    test("a session ahead of its socket – a message from another instance was lost – is caught up", async (): Promise<void> => {
+        sequence = 5;
+        const client: TestConnection = identifiedAt(3);
+
+        handler.heartbeat(client.connection);
+        await Bun.sleep(0);
+
+        expect(caughtUp).toEqual(["c1"]);
+    });
+
+    test("a socket that has every event isn't caught up", async (): Promise<void> => {
+        sequence = 5;
+        const client: TestConnection = identifiedAt(5);
+
+        handler.heartbeat(client.connection);
+        await Bun.sleep(0);
+
+        expect(caughtUp).toEqual([]);
     });
 });

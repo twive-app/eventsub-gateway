@@ -62,15 +62,15 @@ export type ConnectionState =
     | {status: "pending"; exists: boolean}
     | {status: "authenticated"; connection: GatewayConnectionData | null};
 
-// Records the heartbeat and extends connection and session TTLs in one step.
+// Records the heartbeat and extends connection and session TTLs in one step; returns the session's sequence number.
 const heartbeatScript: string = `
 local raw = redis.call("GET", KEYS[1])
-if not raw then return 0 end
+if not raw then return false end
 local connection = cjson.decode(raw)
 connection.lastHeartbeatAt = tonumber(ARGV[1])
 redis.call("SET", KEYS[1], cjson.encode(connection), "PX", ARGV[2])
 for i = 2, #KEYS do redis.call("PEXPIRE", KEYS[i], ARGV[3]) end
-return 1
+return redis.call("GET", KEYS[3])
 `;
 
 /** Owns the connection keys in Redis: pending and identified connections. */
@@ -170,9 +170,12 @@ export class ConnectionStore {
         });
     }
 
-    /** Records a heartbeat and keeps connection and session alive. */
-    public async heartbeat(clientId: string, connectionId: string, sessionId: string): Promise<void> {
-        await this.redisClient.evalScript(
+    /**
+     * Records a heartbeat and keeps connection and session alive; returns the session's last sequence number (null if
+     * the connection or the session is gone).
+     */
+    public async heartbeat(clientId: string, connectionId: string, sessionId: string): Promise<number | null> {
+        const sequence: unknown = await this.redisClient.evalScript(
             heartbeatScript,
             [
                 RedisKeys.gateway.connection(clientId, connectionId),
@@ -186,6 +189,7 @@ export class ConnectionStore {
                 String(SessionStore.attachedTtlMs(this.configManager.get().gateway)),
             ],
         );
+        return typeof sequence === "string" || typeof sequence === "number" ? Number(sequence) : null;
     }
 
     /** Pending/identified state of several connections in one round trip. */

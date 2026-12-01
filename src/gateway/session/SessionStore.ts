@@ -19,15 +19,21 @@ const gatewaySessionSchema = z.object({
     events: z.array(z.string()).nullable(),
     createdAt: z.number(),
     connectionId: z.string().nullable(),
+    // Null for sessions created before instances had ids.
+    instanceId: z.string().nullable().default(null),
 });
 
-/** A session: its app, event filter and the connection it is attached to (null = waiting for RESUME). */
+/**
+ * A session: its app, event filter and the connection it is attached to (null = waiting for RESUME) – on the instance
+ * `instanceId` (only meaningful while attached).
+ */
 export interface GatewaySessionData {
     sessionId: string;
     clientId: string;
     events: string[] | null;
     createdAt: number;
     connectionId: string | null;
+    instanceId: string | null;
 }
 
 /** Session counts for /health. */
@@ -36,17 +42,22 @@ export interface GatewayStats {
     applications: number;
 }
 
-/** A session an event was dispatched to: its connection ("" if detached) and sequence number. */
+/**
+ * A session an event was dispatched to: its connection ("" if detached), the instance that has the connection's socket
+ * (null if unknown) and the sequence number.
+ */
 export interface DispatchTarget {
     sessionId: string;
     connectionId: string;
+    instanceId: string | null;
     sequence: number | null;
 }
 
-/** Result of attaching a session on RESUME: the replay buffer and the connection that held it before. */
+/** Result of attaching a session on RESUME: the replay buffer and the connection (and its instance) that held it. */
 export interface AttachedSession {
     buffer: GatewayPayload[];
     previousConnectionId: string | null;
+    previousInstanceId: string | null;
 }
 
 // The lock of a detach run stays a few seconds – instances whose clocks differ a little don't run it twice.
@@ -152,6 +163,8 @@ export class SessionStore {
             events: events ? [...events] : null,
             createdAt: Date.now(),
             connectionId: pending.connectionId,
+            // IDENTIFY runs on the instance that has the socket.
+            instanceId: this.instanceManager.instanceId,
         };
         const ttl: number = this.attachedTtlMs();
 
@@ -187,14 +200,17 @@ export class SessionStore {
         pending: PendingConnection,
     ): Promise<AttachedSession | null> {
         let previousConnectionId: string | null = null;
+        let previousInstanceId: string | null = null;
         const attached: GatewaySessionData | null = await this.redisClient.updateJson(
             RedisKeys.gateway.session(clientId, sessionId),
             gatewaySessionSchema,
             (session: GatewaySessionData): GatewaySessionData => {
                 previousConnectionId = session.connectionId;
+                previousInstanceId = session.instanceId;
                 return {
                     ...session,
                     connectionId: pending.connectionId,
+                    instanceId: this.instanceManager.instanceId,
                 };
             },
         );
@@ -211,6 +227,7 @@ export class SessionStore {
         return {
             buffer: this.parseBuffer(replies[0]),
             previousConnectionId,
+            previousInstanceId,
         };
     }
 
@@ -293,11 +310,12 @@ export class SessionStore {
 
         const results: unknown[] = Array.isArray(reply) ? reply : [];
         const targets: DispatchTarget[] = [];
-        for (let i: number = 0; i + 2 < results.length; i += 3) {
+        for (let i: number = 0; i + 3 < results.length; i += 4) {
             targets.push({
                 sessionId: String(results[i]),
                 connectionId: String(results[i + 1]),
-                sequence: sequenced ? Number(results[i + 2]) : null,
+                instanceId: results[i + 2] ? String(results[i + 2]) : null,
+                sequence: sequenced ? Number(results[i + 3]) : null,
             });
         }
         return targets;

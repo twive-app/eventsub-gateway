@@ -2,7 +2,8 @@ import {GatewayOpCode} from "@gateway/GatewayProtocol.ts";
 
 // The Lua scripts of SessionStore – each runs atomically in Redis; every key is passed in KEYS, never built inside.
 
-// Fans one event out to every session of an app: filter, sequence number and replay buffer, atomically.
+// Fans one event out to every session of an app: filter, sequence number and replay buffer, atomically. Returns
+// session id, connection id ("" if detached), instance id ("" if unknown) and sequence number per session.
 const dispatch: string = `
 local results = {}
 local sequenced = ARGV[3] == "1"
@@ -42,8 +43,11 @@ for i = 1, count do
             end
             local connectionId = data.connectionId
             if connectionId == cjson.null or connectionId == nil then connectionId = "" end
+            local instanceId = data.instanceId
+            if instanceId == cjson.null or instanceId == nil then instanceId = "" end
             table.insert(results, sessionId)
             table.insert(results, connectionId)
+            table.insert(results, instanceId)
             table.insert(results, seq)
         end
     end

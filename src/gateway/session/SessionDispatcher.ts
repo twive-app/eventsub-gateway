@@ -1,11 +1,35 @@
-import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import z from "zod";
+import {Autowired, Bean, InstanceMessage} from "@core/bean/BeanDecorators.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {GatewayProtocol, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
 import type {ConnectionRegistry, LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
 import type {DispatchTarget, SessionStore} from "@gateway/session/SessionStore.ts";
 
-/** Sends events to the sessions of an app – exactly once and in order per connection. */
+// The message with the events for the sockets of another instance: one per event and instance.
+const dispatchMessage: string = "dispatch";
+const relayedDispatchSchema = z.object({
+    clientId: z.string(),
+    eventName: z.string(),
+    dataJson: z.string(),
+    targets: z.array(z.object({
+        sessionId: z.string(),
+        connectionId: z.string(),
+        sequence: z.number().nullable(),
+    })),
+});
+
+/** Data of "dispatch": an event, already serialized, and the sessions on the receiving instance it is for. */
+type RelayedDispatch = z.infer<typeof relayedDispatchSchema>;
+
+/** A target of a relayed event. */
+type RelayedTarget = RelayedDispatch["targets"][number];
+
+/**
+ * Sends events to the sessions of an app – exactly once and in order per connection. A session whose socket is on
+ * another instance gets the event through that instance's inbox; a lost message is caught up on the next heartbeat.
+ */
 @Bean()
 export class SessionDispatcher {
     @Autowired()
@@ -20,6 +44,9 @@ export class SessionDispatcher {
     @Autowired()
     private connectionRegistry!: ConnectionRegistry;
 
+    @Autowired()
+    private instanceManager!: InstanceManager;
+
     /** Dispatches an event to every session of an app; sessions without a live connection only buffer it. */
     public dispatch(appClientId: string, eventName: string, data: unknown): void {
         // Serialized once – each connection only gets its own sequence number spliced in.
@@ -31,25 +58,41 @@ export class SessionDispatcher {
 
         this.sessionStore.dispatch(appClientId, eventName, dataJson).then((targets: DispatchTarget[]): void => {
             let live: number = 0;
+            // Instance id → the targets whose socket is there.
+            const remote: Map<string, RelayedTarget[]> = new Map<string, RelayedTarget[]>();
             for (const target of targets) {
-                const connection: LocalConnection | undefined = this.connectionRegistry.get(target.connectionId);
+                if (this.deliverLocal(appClientId, eventName, dataJson, target)) {
+                    live++;
+                    continue;
+                }
                 // A detached session (waiting for RESUME) gets the event from the replay buffer later.
-                if (!connection) continue;
+                if (!target.connectionId
+                    || !target.instanceId
+                    || target.instanceId === this.instanceManager.instanceId
+                ) continue;
 
-                this.deliver(
-                    connection,
-                    appClientId,
-                    target.sessionId,
-                    target.sequence,
-                    GatewayProtocol.serializeDispatch(eventName, dataJson, target.sequence),
-                );
-                live++;
+                const relayed: RelayedTarget[] = remote.get(target.instanceId) ?? [];
+                relayed.push({
+                    sessionId: target.sessionId,
+                    connectionId: target.connectionId,
+                    sequence: target.sequence,
+                });
+                remote.set(target.instanceId, relayed);
+            }
+            for (const [instanceId, relayed] of remote) {
+                this.relay(instanceId, {
+                    clientId: appClientId,
+                    eventName,
+                    dataJson,
+                    targets: relayed,
+                });
             }
 
             if (targets.length > 0) this.logger.debug("DISPATCH", eventName, {
                 app: appClientId,
                 sessions: targets.length,
                 live,
+                instances: remote.size,
             });
         }).catch((error: unknown): void => {
             this.logger.warnThrottled("DISPATCH", "Could not dispatch an event", {
@@ -57,6 +100,14 @@ export class SessionDispatcher {
                 event: eventName,
             }, error);
         });
+    }
+
+    /** Events another instance dispatched to sessions whose socket is on this one. */
+    @InstanceMessage(dispatchMessage, relayedDispatchSchema)
+    public deliverRelayed(relayed: RelayedDispatch): void {
+        for (const target of relayed.targets) {
+            this.deliverLocal(relayed.clientId, relayed.eventName, relayed.dataJson, target);
+        }
     }
 
     /**
@@ -88,6 +139,37 @@ export class SessionDispatcher {
             }, error);
         }).finally((): void => {
             connection.pendingDeliveries--;
+        });
+    }
+
+    /** Delivers to the target's socket if this instance has it; false if not. */
+    private deliverLocal(
+        clientId: string,
+        eventName: string,
+        dataJson: string,
+        target: RelayedTarget,
+    ): boolean {
+        const connection: LocalConnection | undefined = this.connectionRegistry.get(target.connectionId);
+        if (!connection) return false;
+
+        this.deliver(
+            connection,
+            clientId,
+            target.sessionId,
+            target.sequence,
+            GatewayProtocol.serializeDispatch(eventName, dataJson, target.sequence),
+        );
+        return true;
+    }
+
+    /** Hands events to another instance – a lost message is caught up from the buffer on the next heartbeat. */
+    private relay(instanceId: string, relayed: RelayedDispatch): void {
+        this.instanceManager.send(instanceId, dispatchMessage, relayed).catch((error: unknown): void => {
+            this.logger.warnThrottled("DISPATCH", "Could not hand an event to another instance", {
+                app: relayed.clientId,
+                event: relayed.eventName,
+                instance: instanceId,
+            }, error);
         });
     }
 

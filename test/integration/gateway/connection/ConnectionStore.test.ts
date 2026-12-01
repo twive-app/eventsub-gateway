@@ -86,7 +86,8 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
         for (const key of keys) await redis.raw.send("PEXPIRE", [key, "1000"]);
 
         setSystemTime(new Date(2026, 10, 17, 12, 0, 0));
-        await connections.heartbeat(app, "c1", session.sessionId);
+        // The session's sequence comes back – the socket catches up if it is behind.
+        expect(await connections.heartbeat(app, "c1", session.sessionId)).toBe(0);
 
         expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({lastHeartbeatAt: new Date(2026, 10, 17, 12, 0, 0).getTime()});
         // Connection: two heartbeat intervals; session: the attached TTL.
@@ -96,7 +97,7 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
     });
 
     test("a heartbeat of an unknown connection creates nothing", async (): Promise<void> => {
-        await connections.heartbeat(app, "c1", crypto.randomUUID());
+        expect(await connections.heartbeat(app, "c1", crypto.randomUUID())).toBeNull();
         expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
     });
 

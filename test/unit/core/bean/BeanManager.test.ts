@@ -1,4 +1,6 @@
 import {describe, expect, test} from "bun:test";
+import "@gateway/connection/ConnectionAuthService.ts";
+import "@gateway/session/SessionDispatcher.ts";
 import "@gateway/session/SessionStore.ts";
 import {OnRedisReady} from "@core/bean/BeanDecorators.ts";
 import {BeanManager, type BoundHandler} from "@core/bean/BeanManager.ts";
@@ -27,6 +29,13 @@ class Greeter {
 describe("BeanManager events", (): void => {
     test("SessionStore detaches the sessions of the previous run once Redis is reachable", (): void => {
         expect(BeanManager.getListenerNames("redis:ready")).toContain("SESSIONSTORE.detachPreviousRun");
+    });
+
+    test("the messages between instances have their handlers: events and replaced sessions", (): void => {
+        expect(BeanManager.getHandlerNames("instanceMessage")).toEqual(expect.arrayContaining([
+            "dispatch → SESSIONDISPATCHER.deliverRelayed",
+            "replace-session → CONNECTIONAUTHSERVICE.closeReplacedConnection",
+        ]));
     });
 
     test("emit runs the listeners on their beans – a failing one is logged and doesn't stop the others", async (): Promise<void> => {

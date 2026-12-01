@@ -20,7 +20,8 @@ GatewayServer        Bun.serve WebSocket: upgrade, connection limits, ?v=, JSON 
      ├─ ConnectionStore      gateway:pending:<id> before IDENTIFY, gateway:apps:<id>:connections:<id> after – both
      │                       with the instanceId of the process that has the socket
      └─ SessionStore         sessions, sequence numbers, replay buffers (Lua in SessionStoreScripts)
-SessionDispatcher    an event to every session of an app – the only way other code reaches clients
+SessionDispatcher    an event to every session of an app – the only way other code reaches clients; sockets on other
+                     instances get it through their inbox ("dispatch", see InstanceManager)
 ```
 
 ## Frames and lifecycle
@@ -88,6 +89,11 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   the filter, increments and appends to the buffer (trimmed to `GATEWAY_REPLAY_BUFFER_SIZE`) atomically. Per socket,
   `SessionDispatcher` drops an `s` already sent and fills gaps from the buffer – every event exactly once, in order.
   Detached sessions keep buffering.
+- A session records the instance that has its socket (`instanceId`, set by IDENTIFY and RESUME); the dispatch script
+  returns it per session. Sockets of this instance get the event directly, the others through one "dispatch" message
+  per instance (`instanceManager.send`) – the receiver delivers with the same rules (order, gaps, duplicates). The
+  message may be lost: every HEARTBEAT returns the session's `seq` from Redis, and a socket behind it is caught up from
+  the buffer (`SessionDispatcher.catchUp`) – at the latest one heartbeat interval later.
 - Session, `:seq` and `:buffer` share one TTL: attached = resume timeout + 2 heartbeat intervals (renewed by every
   heartbeat), detached = resume timeout.
 - Closing a connection detaches or destroys its session only while the session still points to that connection
@@ -96,7 +102,8 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   the buffer is read (one transaction with the promotion pending → connection), then the replay of `s > seq`, RESUMED,
   and only then the socket gets its `clientId`/`sessionId` – never put an `await` between that transaction and
   sending the replay. A gap in the buffer → INVALID_SESSION `{resumable: false}`. A session still attached to another
-  socket of this process is taken over (4011 for the old one).
+  socket is taken over: 4011 for the old one – on this instance right away, on another one through a "replace-session"
+  message, closed there only while that socket still holds the session.
 - INVALID_SESSION keeps the socket open and renews `gateway:pending:<id>`, so the client can IDENTIFY again.
   `authenticating` in the pending JSON (compare-and-set) rejects a parallel IDENTIFY/RESUME. A Redis failure during
   IDENTIFY or RESUME answers INVALID_SESSION – never a half set-up session.

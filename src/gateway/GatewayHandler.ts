@@ -18,6 +18,7 @@ import {
 import type {ConnectionAuthService} from "@gateway/connection/ConnectionAuthService.ts";
 import type {ConnectionRegistry, LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
 import type {ConnectionStore, PendingConnection} from "@gateway/connection/ConnectionStore.ts";
+import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
 import {SessionStore, type AttachedSession, type GatewaySessionData} from "@gateway/session/SessionStore.ts";
 import type {AppAuthenticator, AppCredentialsResult, ClientCredentials} from "@twitch/app/AppAuthenticator.ts";
 import type {AppBotUserService, BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
@@ -47,6 +48,9 @@ export class GatewayHandler {
     private sessionStore!: SessionStore;
 
     @Autowired()
+    private sessionDispatcher!: SessionDispatcher;
+
+    @Autowired()
     private appAuthenticator!: AppAuthenticator;
 
     @Autowired()
@@ -61,7 +65,10 @@ export class GatewayHandler {
     @Autowired()
     private eventSubScopeService!: EventSubScopeService;
 
-    /** Answers with HEARTBEAT_ACK and keeps connection and session alive (timeout in memory, TTLs in Redis). */
+    /**
+     * Answers with HEARTBEAT_ACK and keeps connection and session alive (timeout in memory, TTLs in Redis). If the
+     * session got events this socket never saw – a message from another instance was lost – they are sent now.
+     */
     @OpCode(GatewayOpCode.Heartbeat, gatewayHeartbeatSchema)
     public heartbeat(connection: LocalConnection): void {
         this.connectionRegistry.send(connection, GatewayProtocol.heartbeatAckFrame);
@@ -72,7 +79,9 @@ export class GatewayHandler {
             connection.clientId,
             connection.connectionId,
             connection.sessionId,
-        ).catch((error: unknown): void =>
+        ).then((sequence: number | null): void => {
+            if (sequence !== null && sequence > connection.sequence) this.sessionDispatcher.catchUp(connection);
+        }).catch((error: unknown): void =>
             this.logger.warnThrottled("CONNECTION", "Could not record a heartbeat", undefined, error),
         );
     }
@@ -298,7 +307,7 @@ export class GatewayHandler {
             }
 
             // The session may still be attached elsewhere: that connection is closed with 4011.
-            this.connectionAuthService.replacePreviousConnection(attached.previousConnectionId, connection);
+            this.connectionAuthService.replacePreviousConnection(attached, data.sessionId, connection);
 
             for (const payload of replay) this.connectionRegistry.send(connection, payload);
 

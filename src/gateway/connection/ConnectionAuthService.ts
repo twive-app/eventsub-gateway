@@ -1,5 +1,7 @@
-import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
+import z from "zod";
+import {Autowired, Bean, InstanceMessage} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager} from "@core/config/ConfigManager.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {GatewayCloseCode} from "@gateway/GatewayProtocol.ts";
@@ -7,11 +9,22 @@ import type {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitMa
 import type {ConnectionRegistry, LocalConnection, SocketData} from "@gateway/connection/ConnectionRegistry.ts";
 import type {ClaimResult, ConnectionStore, PendingConnection} from "@gateway/connection/ConnectionStore.ts";
 import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
+import type {AttachedSession} from "@gateway/session/SessionStore.ts";
 import type {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import type {AppCredentialsResult} from "@twitch/app/AppAuthenticator.ts";
 
 /** Which authentication a metric or log line is about. */
 export type AuthenticationOp = "identify" | "resume";
+
+// The message to the instance whose socket held a session that was resumed elsewhere.
+const replaceSessionMessage: string = "replace-session";
+const replacedSessionSchema = z.object({
+    connectionId: z.string(),
+    sessionId: z.string(),
+});
+
+/** Data of "replace-session": the connection to close with 4011 and the session it must still hold. */
+type ReplacedSession = z.infer<typeof replacedSessionSchema>;
 
 /**
  * The steps IDENTIFY and RESUME share: claiming the pending connection, the auth failure limit, rejected credentials,
@@ -42,6 +55,9 @@ export class ConnectionAuthService {
 
     @Autowired()
     private sessionDispatcher!: SessionDispatcher;
+
+    @Autowired()
+    private instanceManager!: InstanceManager;
 
     /** Marks the connection as authenticating while the task runs – the identify timeout doesn't close it meanwhile. */
     public async whileAuthenticating(connection: LocalConnection, task: () => Promise<void>): Promise<void> {
@@ -143,12 +159,35 @@ export class ConnectionAuthService {
         this.sessionDispatcher.catchUp(connection);
     }
 
-    /** Closes the connection that held the session before this RESUME. */
-    public replacePreviousConnection(previousConnectionId: string | null, connection: LocalConnection): void {
+    /**
+     * Closes the connection that held the session before this RESUME with 4011 – here, or on the instance that has its
+     * socket. If that message is lost, the old socket gets no more events of the session and ends with its heartbeat.
+     */
+    public replacePreviousConnection(attached: AttachedSession, sessionId: string, connection: LocalConnection): void {
+        const {previousConnectionId, previousInstanceId}: AttachedSession = attached;
         if (!previousConnectionId || previousConnectionId === connection.connectionId) return;
 
         const previous: LocalConnection | undefined = this.connectionRegistry.get(previousConnectionId);
-        if (previous) this.connectionRegistry.replaceSession(previous);
+        if (previous) return this.connectionRegistry.replaceSession(previous);
+        if (!previousInstanceId || previousInstanceId === this.instanceManager.instanceId) return;
+
+        const replaced: ReplacedSession = {
+            connectionId: previousConnectionId,
+            sessionId,
+        };
+        this.instanceManager.send(previousInstanceId, replaceSessionMessage, replaced).catch((error: unknown): void =>
+            this.logger.warnThrottled("SESSION", "Could not tell another instance to close a replaced connection", {
+                id: sessionId,
+                conn: previousConnectionId,
+            }, error),
+        );
+    }
+
+    /** Another instance resumed a session this instance's socket still held: 4011 – if it still holds that session. */
+    @InstanceMessage(replaceSessionMessage, replacedSessionSchema)
+    public closeReplacedConnection(replaced: ReplacedSession): void {
+        const connection: LocalConnection | undefined = this.connectionRegistry.get(replaced.connectionId);
+        if (connection?.sessionId === replaced.sessionId) this.connectionRegistry.replaceSession(connection);
     }
 
     /** Counts an IDENTIFY or RESUME by its outcome. */

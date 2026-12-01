@@ -118,6 +118,10 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 ```
 
 `TestRedis.connect()` provides `configManager`, `logger` and `redisClient` – register further beans after it.
+Two instances against one Redis (`SessionDispatcher.test.ts` → across instances): one bean set per instance, each
+pinned with `BeanManager.triggerGetters()` after it was registered. An inbox message is handled by the bean set
+registered last – as in a process, where every class has one bean – so start the receiving instance last. Close every
+`RedisPubSubClient` in `afterEach`.
 `redis.configure({GATEWAY_REPLAY_BUFFER_SIZE: "3"})` changes the config, `redis.raw` is a second connection to look at
 the keys directly: `redis.ttl(key)`, `redis.exists(key)`, `redis.json(key)`.
 

@@ -146,7 +146,8 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         }
 
         const targets: DispatchTarget[] = await sessions.dispatch(app, "CHANNEL_CHEER", "{}");
-        expect(targets).toEqual([{sessionId: session.sessionId, connectionId: "", sequence: 1}]);
+        // The instance stays in the record – without a connection it addresses nothing.
+        expect(targets).toEqual([{sessionId: session.sessionId, connectionId: "", instanceId: expect.any(String), sequence: 1}]);
         expect(await buffer(session.sessionId)).toHaveLength(1);
     });
 
