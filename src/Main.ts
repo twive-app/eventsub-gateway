@@ -11,6 +11,7 @@ import "@core/metrics/MetricsRegistry";
 import "@core/process/ProcessManager";
 import "@core/proxy/ProxyService";
 import "@core/redis/RedisClient";
+import "@core/redis/RedisPubSubClient";
 import "@twitch/app/AppAuthenticator";
 import "@twitch/app/AppAuthFailureLimiter";
 import "@twitch/app/AppBotUserService";

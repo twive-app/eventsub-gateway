@@ -1,11 +1,14 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
 import {InstanceStore} from "@core/instance/InstanceStore.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
+import {RedisPubSubClient} from "@core/redis/RedisPubSubClient.ts";
+import {provideBean} from "../../../helpers.ts";
 import {TestRedis} from "../../TestRedis.ts";
 
 describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void => {
     let redis: TestRedis;
     let instances: InstanceStore;
+    let pubSub: RedisPubSubClient;
 
     beforeAll(async (): Promise<void> => {
         redis = await TestRedis.connect();
@@ -13,10 +16,15 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
 
     beforeEach((): void => {
         redis.reset();
+        pubSub = new RedisPubSubClient();
+        provideBean("redisPubSubClient", pubSub);
         instances = new InstanceStore();
     });
 
-    afterEach(async (): Promise<void> => await redis.clear());
+    afterEach(async (): Promise<void> => {
+        pubSub.close();
+        await redis.clear();
+    });
     afterAll(async (): Promise<void> => await redis.close());
 
     test("the sign of life is stored with its TTL, a renewal resets it", async (): Promise<void> => {
@@ -36,5 +44,19 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
 
         expect([...await instances.getAlive(["alive", "stopped", "crashed", "never"])]).toEqual(["alive"]);
         expect(await instances.getAlive([])).toEqual(new Set<string>());
+    });
+
+    test("a message reaches only the inbox of its instance; nobody listening = false", async (): Promise<void> => {
+        const received: string[] = [];
+        await instances.subscribe("i1", (message: string): void => {
+            received.push(message);
+        });
+
+        expect(await instances.publish("i1", "hello")).toBe(true);
+        expect(await instances.publish("i2", "lost")).toBe(false);
+
+        const giveUpAt: number = Date.now() + 3000;
+        while (received.length === 0 && Date.now() < giveUpAt) await Bun.sleep(5);
+        expect(received).toEqual(["hello"]);
     });
 });

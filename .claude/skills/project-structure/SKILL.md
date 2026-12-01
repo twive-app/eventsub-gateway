@@ -77,7 +77,7 @@ src/
 │   ├── bean/BeanManager.ts                  the container: registry, lifecycle, routes, crons, shutdown hooks,
 │   │                                        health checks, handler tables, events
 │   ├── bean/BeanDecorators.ts               @Bean @Autowired @PostConstruct @MainClass @Route @Cron @ShutdownHook
-│   │                                        @HealthCheck @OnRedisReady
+│   │                                        @HealthCheck @OnRedisReady @InstanceMessage
 │   ├── config/ConfigManager.ts              reads and validates the environment once (+ ConfigValues)
 │   ├── config/ConfigSchema.ts               zod schema with every default
 │   ├── config/EnvMapping.ts                 envMappings (variable → option, parser, file, required), envParsers
@@ -87,8 +87,9 @@ src/
 │   ├── http/HttpErrorResponse.ts            the JSON error body of every route
 │   ├── http/HttpServer.ts                   Bun.serve for every @Route (SERVER_PORT): 404, 413, 500
 │   ├── instance/InstanceManager.ts          the id of this process, its sign of life (renewed every 5 s, removed
-│   │                                        on shutdown), which instances are alive
-│   ├── instance/InstanceStore.ts            cluster:instances:<id>:alive
+│   │                                        on shutdown), which instances are alive, its inbox: send() and the
+│   │                                        routing to the @InstanceMessage methods
+│   ├── instance/InstanceStore.ts            cluster:instances:<id>:alive, the Pub/Sub channel …:inbox
 │   ├── lock/LockService.ts                  locks across instances: tryRun (skip when taken), run (wait), extension
 │   ├── lock/LockStore.ts                    cluster:locks:* – SET NX PX with a token, extend and free only by it
 │   ├── logging/Logger.ts                    pretty or JSON lines, modules, throttling, escaping
@@ -97,7 +98,8 @@ src/
 │   ├── proxy/ProxyService.ts                client address behind TRUSTED_PROXIES, limit keys (+ RemoteAddress)
 │   ├── redis/RedisClient.ts                 the Redis connection: JSON + zod, transaction/pipeline/scripts, TLS
 │   ├── redis/RedisClientTransaction.ts      collects the commands of transaction()/pipeline()
-│   └── redis/RedisKeys.ts                   every key builder, REDIS_KEY_PREFIX
+│   ├── redis/RedisKeys.ts                   every key builder, REDIS_KEY_PREFIX
+│   └── redis/RedisPubSubClient.ts           the second connection, for Pub/Sub: subscribe, reconnect, resubscribe
 ├── twitch/                                  everything that talks to Twitch
 │   ├── TwitchClient.ts                      every Helix/OAuth call, waits for Twitch's request budget on 429
 │   ├── app/AppStore.ts                      twitch:apps:* – records, tokens, users, public subscriptions (+ App)
@@ -175,6 +177,7 @@ A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test
 | an EventSub type or scope     | `EventSubScopeRules.ts` – see `twitch-eventsub`                                                                                                                                             |
 | a Redis key                   | `RedisKeys`, the owning `…Store`, the key list in `code-conventions`                                                                                                                        |
 | a recurring job               | a `@Cron(…)` method on the bean that owns the job – once per cluster inside `lockService.tryRun(…)` (`code-conventions` → Redis)                                                            |
+| a message to another instance | an `@InstanceMessage(type, schema)` method on the receiving bean, `instanceManager.send(…)` on the sending one (`code-conventions` → Redis)                                                 |
 | startup work that needs Redis | an `@OnRedisReady()` method – not `@PostConstruct`, Redis may not be up yet                                                                                                                 |
 | a health check                | a `@HealthCheck(name)` method on the bean it checks – it appears in `GET /health` under `checks.<name>`                                                                                     |
 | a metric                      | a counter `metricsRegistry.increment(name, help, labels)` where it happens (label values from a fixed set, never client input); a gauge in `HealthMetricsController` (read on every scrape) |

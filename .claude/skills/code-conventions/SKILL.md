@@ -38,6 +38,7 @@ handler tables, events); the decorators in `core/bean/BeanDecorators.ts` only ha
 | `@Cron(cronTime)`           | croner job (seconds allowed: `*/5 * * * * *`), skipped while the last run still runs, errors logged                                                                                                                       |
 | `@HealthCheck(name)`        | part of `GET /health`, the health push and `/metrics`: returns `{ok, failure?, details?}`                                                                                                                                 |
 | `@OnRedisReady()`           | runs once when Redis is reachable for the first time – startup work that needs Redis                                                                                                                                      |
+| `@InstanceMessage(type, …)` | handles a message another instance sent (`InstanceManager.send`, Pub/Sub, at most once); `data` is validated with the zod schema of the decorator first                                                                   |
 | `@ShutdownHook(order = 50)` | runs on SIGINT/SIGTERM, a failed startup or an uncaught exception, lowest order first                                                                                                                                     |
 | `@OpCode(op, schema)`       | `gateway/GatewayBeanDecorators.ts`: handles a client opcode; `GatewayServer` validates `d` with the schema (else 4002), unknown opcodes get 4001 – the handler table `opcode` lives in `gateway`, `core` knows no opcodes |
 
@@ -50,7 +51,7 @@ handler tables, events); the decorators in `core/bean/BeanDecorators.ts` only ha
 - A failing `@PostConstruct` stops the startup through `ProcessManager.shutdown()`, so the shutdown hooks close what
   already started. A `@PostConstruct` must never wait forever.
 - Shutdown order today: health push 1, gateway 10, HTTP 20, webhook processing 30, sign of life of the instance 90,
-  Redis 100.
+  Pub/Sub connection 95, Redis 100.
 - Recurring work is always a `@Cron` – never `setInterval`.
 
 ## Explicit types (checked by ESLint)
@@ -233,6 +234,7 @@ serialised or concerns an open socket (`ConnectionRegistry`) plus per-process ca
 
 ```
 cluster:instances:<instanceId>:alive                    JSON    sign of life of an instance (TTL) InstanceStore
+cluster:instances:<instanceId>:inbox                    CHANNEL Pub/Sub inbox of an instance      InstanceStore
 cluster:locks:<name…>:lock                              STRING  token of the lock holder (TTL)    LockStore
 twitch:apps:index                                       SET     all client ids                    AppStore
 twitch:apps:<clientId>:app                              JSON    app (conduit, bot, types, flags)  AppStore
@@ -271,3 +273,9 @@ gateway:pending:<connectionId>                          JSON    before IDENTIFY/
   (`AppSetupService.setupLocks`). Lock names are lists (`["apps", clientId, "setup"]`), `RedisKeys.cluster.lock()`
   makes the key. Locks are taken in one order – app (setup, reconcile) before user – and never the other way round.
   A `@Cron` that only concerns this process (its sockets, its caches) takes no lock; say so in a comment.
+- **Between instances only through their inboxes:** `instanceManager.send(instanceId, type, data)` and an
+  `@InstanceMessage(type, schema)` method on the receiving side. A message arrives at most once (Pub/Sub keeps
+  nothing) – it only saves the other instance from waiting; the state stays in Redis and the receiver can always read
+  it again (e.g. the replay buffer on the next heartbeat). `RedisPubSubClient` is the only subscribed connection,
+  channels come from `RedisKeys` like keys (Pub/Sub ignores the database number – the instance id keeps two
+  deployments on one Redis apart).

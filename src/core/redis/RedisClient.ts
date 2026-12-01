@@ -267,6 +267,13 @@ export class RedisClient {
         );
     }
 
+    /** Publishes a message on a Pub/Sub channel; the number of subscribers that received it. */
+    public publish(channel: string, message: string): Promise<number> {
+        return this.execute(async (client: BunRedisClient): Promise<number> => {
+            return await client.publish(channel, message);
+        });
+    }
+
     /** Adds members to a set. */
     public addToSet(key: string, ...members: string[]): Promise<void> {
         return this.execute(async (client: BunRedisClient): Promise<void> => {

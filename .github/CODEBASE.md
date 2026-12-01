@@ -25,7 +25,8 @@ src/
 ├── index.ts           entry point: the CLI commands (healthcheck, --version), then imports Main.ts
 ├── Main.ts            every bean file in startup order; Main starts the lifecycle
 ├── core/              framework and infrastructure, knows no feature: bean (the DI container), config, error, http,
-│                      instance (id and sign of life), lock (locks on Redis), logging, metrics, process, proxy, redis
+│                      instance (id, sign of life, inbox), lock (locks on Redis), logging, metrics, process, proxy,
+│                      redis
 ├── twitch/            everything that talks to Twitch – TwitchClient makes every Helix/OAuth call
 │   ├── app/           applications: credentials and tokens, setup, bot user, conduit check, token renewal, cleanup
 │   └── eventsub/      webhook, conduit, subscriptions (per user and public), scope rules, subscription limit

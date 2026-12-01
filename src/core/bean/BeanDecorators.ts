@@ -1,3 +1,4 @@
+import type {ZodType} from "zod";
 import type {Logger} from "@core/logging/Logger.ts";
 import {
     BeanManager,
@@ -13,6 +14,9 @@ type Constructor<T = object> = new (...args: never[]) => T;
 type ClassDecoratorFn = (target: Constructor) => void;
 type MethodDecoratorFn = (target: object, propertyKey: string, descriptor: PropertyDescriptor) => void;
 type PropertyDecoratorFn = (target: object, propertyKey: string) => void;
+
+/** The handler table of the messages between instances (@InstanceMessage) in the BeanManager. */
+export const instanceMessageTable: string = "instanceMessage";
 
 /** Bean token of the class a decorated member belongs to (the upper-cased class name). */
 function classTokenOf(target: object): string {
@@ -144,6 +148,23 @@ export function OnRedisReady(): MethodDecoratorFn {
             classToken: classTokenOf(target),
             methodName: propertyKey,
             handler: descriptor.value as DefaultHandler,
+        });
+    };
+}
+
+/**
+ * Handles a message another instance sent to this one (`InstanceManager.send`): InstanceManager validates `data` with
+ * the schema and calls the method with it. Every type once.
+ */
+export function InstanceMessage(type: string, schema: ZodType): MethodDecoratorFn {
+    return function (target: object, propertyKey: string, descriptor: PropertyDescriptor): void {
+        BeanManager.addHandler({
+            table: instanceMessageTable,
+            key: type,
+            classToken: classTokenOf(target),
+            methodName: propertyKey,
+            handler: descriptor.value as (...args: never[]) => unknown,
+            meta: schema,
         });
     };
 }

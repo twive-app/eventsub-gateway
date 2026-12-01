@@ -1,11 +1,27 @@
 import {beforeEach, describe, expect, test} from "bun:test";
+import z from "zod";
+import {InstanceMessage} from "@core/bean/BeanDecorators.ts";
 import {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {InstanceAlive} from "@core/instance/InstanceStore.ts";
 import {provideBean} from "../../../helpers.ts";
 import {LoggerMockup} from "../../../mockups/LoggerMockup.ts";
 
+/** A bean with a handler for messages from other instances. */
+class TestReceiver {
+    public readonly received: {text: string}[] = [];
+
+    @InstanceMessage("test:echo", z.object({text: z.string()}))
+    public echo(data: {text: string}): void {
+        if (data.text === "fail") throw new Error("handler failed");
+        this.received.push(data);
+    }
+}
+
 describe("InstanceManager", (): void => {
     let logger: LoggerMockup;
+    let receiver: TestReceiver;
+    let published: {instanceId: string; message: string}[];
+    let inbox: ((message: string) => void) | null;
     let marked: {alive: InstanceAlive; ttlMs: number}[];
     let removed: string[];
     let alive: Set<string>;
@@ -17,6 +33,10 @@ describe("InstanceManager", (): void => {
         removed = [];
         alive = new Set<string>();
         redisDown = false;
+        published = [];
+        inbox = null;
+        receiver = new TestReceiver();
+        provideBean("testReceiver", receiver);
         provideBean("logger", logger);
         provideBean("instanceStore", {
             markAlive: async (entry: InstanceAlive, ttlMs: number): Promise<void> => {
@@ -32,6 +52,17 @@ describe("InstanceManager", (): void => {
             },
             getAlive: async (instanceIds: string[]): Promise<Set<string>> =>
                 new Set<string>(instanceIds.filter((instanceId: string): boolean => alive.has(instanceId))),
+            subscribe: async (_instanceId: string, listener: (message: string) => void): Promise<void> => {
+                if (redisDown) throw new Error("Redis is not connected");
+                inbox = listener;
+            },
+            publish: async (instanceId: string, message: string): Promise<boolean> => {
+                published.push({
+                    instanceId,
+                    message,
+                });
+                return instanceId !== "gone";
+            },
         });
     });
 
@@ -76,5 +107,60 @@ describe("InstanceManager", (): void => {
         const result: Set<string> = await instance.aliveInstances(["other-alive", "other-gone", instance.instanceId]);
 
         expect([...result].sort()).toEqual([instance.instanceId, "other-alive"].sort());
+    });
+
+    test("register listens to the inbox – a failure only warns, the sign of life is written anyway", async (): Promise<void> => {
+        await new InstanceManager().register();
+        expect(inbox).not.toBeNull();
+
+        redisDown = true;
+        const instance: InstanceManager = new InstanceManager();
+        await instance.register().catch((): void => undefined);
+        expect(logger.messages("warn")).toContain("Could not listen to the inbox of this instance yet");
+    });
+
+    test("send puts the type, the sender and the data into the inbox of the other instance", async (): Promise<void> => {
+        const instance: InstanceManager = new InstanceManager();
+
+        expect(await instance.send("other", "test:echo", {text: "hi"})).toBe(true);
+        expect(await instance.send("gone", "test:echo", {text: "hi"})).toBe(false);
+
+        expect(published[0].instanceId).toBe("other");
+        expect(JSON.parse(published[0].message)).toEqual({type: "test:echo", from: instance.instanceId, data: {text: "hi"}});
+        expect(receiver.received).toEqual([]);
+    });
+
+    test("a message to this instance is handled right away, without Redis", async (): Promise<void> => {
+        const instance: InstanceManager = new InstanceManager();
+
+        expect(await instance.send(instance.instanceId, "test:echo", {text: "local"})).toBe(true);
+
+        expect(published).toEqual([]);
+        expect(receiver.received).toEqual([{text: "local"}]);
+    });
+
+    test("a message from the inbox reaches its @InstanceMessage method with validated data", async (): Promise<void> => {
+        await new InstanceManager().register();
+
+        inbox?.(JSON.stringify({type: "test:echo", from: "other", data: {text: "hello"}}));
+        await Bun.sleep(0);
+
+        expect(receiver.received).toEqual([{text: "hello"}]);
+    });
+
+    test.each([
+        ["no JSON", "{", "Invalid message in the inbox ignored"],
+        ["no envelope", JSON.stringify({data: 1}), "Invalid message in the inbox ignored"],
+        ["an unknown type", JSON.stringify({type: "test:unknown", from: "other", data: {}}), "Message of an unknown type ignored"],
+        ["invalid data", JSON.stringify({type: "test:echo", from: "other", data: {text: 1}}), "Message with invalid data ignored"],
+        ["a failing handler", JSON.stringify({type: "test:echo", from: "other", data: {text: "fail"}}), "Could not handle a message"],
+    ])("a message with %s is only logged", async (_name: string, message: string, warning: string): Promise<void> => {
+        await new InstanceManager().register();
+
+        inbox?.(message);
+        await Bun.sleep(0);
+
+        expect(receiver.received).toEqual([]);
+        expect(logger.messages("warn")).toEqual([warning]);
     });
 });

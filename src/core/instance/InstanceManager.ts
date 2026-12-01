@@ -1,14 +1,33 @@
 import crypto from "node:crypto";
-import {Autowired, Bean, Cron, OnRedisReady, ShutdownHook} from "@core/bean/BeanDecorators.ts";
+import z, {type ZodSafeParseResult, type ZodType} from "zod";
+import {
+    Autowired,
+    Bean,
+    Cron,
+    instanceMessageTable,
+    OnRedisReady,
+    ShutdownHook,
+} from "@core/bean/BeanDecorators.ts";
+import {BeanManager, type BoundHandler} from "@core/bean/BeanManager.ts";
 import type {InstanceStore} from "@core/instance/InstanceStore.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 
 // The sign of life is renewed every 5 s (the @Cron below) – an instance that stops renewing counts as gone after 15 s.
 const aliveTtlMs: number = 15000;
 
+// A message in the inbox of an instance: its type (an @InstanceMessage), the sender and the data of the type.
+const instanceMessageSchema = z.object({
+    type: z.string(),
+    from: z.string(),
+    data: z.unknown(),
+});
+
+type InstanceMessageEnvelope = z.infer<typeof instanceMessageSchema>;
+
 /**
- * The identity of this process among the instances sharing one Redis database: a random id and a sign of life in
- * Redis that the others can check.
+ * The identity of this process among the instances sharing one Redis database: a random id, a sign of life in Redis
+ * that the others can check, and an inbox (Redis Pub/Sub) whose messages go to the @InstanceMessage methods. A message
+ * reaches its instance at most once – Redis stays the source of every state, the inbox only saves waiting for it.
  */
 @Bean()
 export class InstanceManager {
@@ -21,9 +40,19 @@ export class InstanceManager {
     public readonly instanceId: string = crypto.randomUUID();
     private readonly startedAt: number = Date.now();
 
-    /** Announces this instance once Redis is reachable – before anything checks which instances are alive. */
+    /** Listens to its inbox and announces this instance once Redis is reachable. */
     @OnRedisReady()
     public async register(): Promise<void> {
+        try {
+            await this.instanceStore.subscribe(this.instanceId, (message: string): void => {
+                void this.receive(message);
+            });
+        } catch (error) {
+            // RedisPubSubClient keeps trying – until then the sessions catch up on their heartbeats.
+            this.logger.warn("CLUSTER", "Could not listen to the inbox of this instance yet", {
+                id: this.instanceId,
+            }, error);
+        }
         await this.markAlive();
         this.logger.success("CLUSTER", "Instance registered", {
             id: this.instanceId,
@@ -62,6 +91,68 @@ export class InstanceManager {
         const alive: Set<string> = await this.instanceStore.getAlive(others);
         alive.add(this.instanceId);
         return alive;
+    }
+
+    /**
+     * Sends a message to the @InstanceMessage method of `type` on another instance – false if nobody received it (the
+     * instance is gone). To this instance it is handled right away.
+     */
+    public async send(instanceId: string, type: string, data: unknown): Promise<boolean> {
+        const envelope: InstanceMessageEnvelope = {
+            type,
+            from: this.instanceId,
+            data,
+        };
+        if (instanceId === this.instanceId) {
+            await this.handle(envelope);
+            return true;
+        }
+        return await this.instanceStore.publish(instanceId, JSON.stringify(envelope));
+    }
+
+    /** A message from the inbox: parsed, then handed to its @InstanceMessage method. */
+    private async receive(message: string): Promise<void> {
+        let json: unknown;
+        try {
+            json = JSON.parse(message);
+        } catch {
+            json = null;
+        }
+        const parsed: ZodSafeParseResult<InstanceMessageEnvelope> = instanceMessageSchema.safeParse(json);
+        if (!parsed.success) return this.logger.warnThrottled("CLUSTER", "Invalid message in the inbox ignored", {
+            id: this.instanceId,
+        });
+        await this.handle(parsed.data);
+    }
+
+    /** Validates `data` with the schema of the type and runs its method; a failing one is only logged. */
+    private async handle(envelope: InstanceMessageEnvelope): Promise<void> {
+        const handler: BoundHandler<ZodType> | undefined = BeanManager.getHandler<ZodType>(
+            instanceMessageTable,
+            envelope.type,
+        );
+        if (!handler) return this.logger.warnThrottled("CLUSTER", "Message of an unknown type ignored", {
+            id: this.instanceId,
+            type: envelope.type,
+            from: envelope.from,
+        });
+
+        const data: ZodSafeParseResult<unknown> = handler.meta.safeParse(envelope.data);
+        if (!data.success) return this.logger.warnThrottled("CLUSTER", "Message with invalid data ignored", {
+            id: this.instanceId,
+            type: envelope.type,
+            from: envelope.from,
+        });
+
+        try {
+            await handler.call(data.data);
+        } catch (error) {
+            this.logger.warnThrottled("CLUSTER", "Could not handle a message", {
+                id: this.instanceId,
+                type: envelope.type,
+                from: envelope.from,
+            }, error);
+        }
     }
 
     /** Writes the sign of life with its TTL. */

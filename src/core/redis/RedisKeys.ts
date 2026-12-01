@@ -23,6 +23,11 @@ export const RedisKeys = {
             return withPrefix(`cluster:instances:${instanceId}:alive`);
         },
 
+        /** Pub/Sub channel of an instance: messages from the other instances (not a key – nothing is stored). */
+        instanceInbox(instanceId: string): string {
+            return withPrefix(`cluster:instances:${instanceId}:inbox`);
+        },
+
         /** Token of the instance holding a lock (TTL, renewed while held) – name e.g. ["apps", clientId, "setup"]. */
         lock(name: string[]): string {
             return withPrefix(`cluster:locks:${name.join(":")}:lock`);

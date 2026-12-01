@@ -2,6 +2,7 @@ import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {RedisClient} from "@core/redis/RedisClient.ts";
 import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
+import type {RedisMessageListener, RedisPubSubClient} from "@core/redis/RedisPubSubClient.ts";
 
 /** The sign of life an instance keeps in Redis. */
 export interface InstanceAlive {
@@ -9,11 +10,27 @@ export interface InstanceAlive {
     startedAt: number;
 }
 
-/** Owns the instance keys in Redis: one sign of life per running instance, expiring unless it is renewed. */
+/**
+ * Owns the instance keys in Redis: one sign of life per running instance, expiring unless it is renewed, and one
+ * Pub/Sub inbox per instance.
+ */
 @Bean()
 export class InstanceStore {
     @Autowired()
     private redisClient!: RedisClient;
+
+    @Autowired()
+    private redisPubSubClient!: RedisPubSubClient;
+
+    /** Sends a message to the inbox of an instance; false if nobody listens there (the instance is gone). */
+    public async publish(instanceId: string, message: string): Promise<boolean> {
+        return await this.redisClient.publish(RedisKeys.cluster.instanceInbox(instanceId), message) > 0;
+    }
+
+    /** Listens to the inbox of an instance. */
+    public async subscribe(instanceId: string, listener: RedisMessageListener): Promise<void> {
+        await this.redisPubSubClient.subscribe(RedisKeys.cluster.instanceInbox(instanceId), listener);
+    }
 
     /** Writes (or renews) the sign of life of an instance – it expires after `ttlMs` unless renewed. */
     public async markAlive(alive: InstanceAlive, ttlMs: number): Promise<void> {
