@@ -17,7 +17,8 @@ GatewayServer        Bun.serve WebSocket: upgrade, connection limits, ?v=, JSON 
      ├─ ConnectionAuthService the steps IDENTIFY and RESUME share: claim the pending entry, auth failure limit,
      │                        rejected credentials, errors → INVALID_SESSION, metric, session onto the connection
      ├─ ConnectionRegistry   the sockets of this process: send, backlog, rate limit, heartbeat and identify timeouts
-     ├─ ConnectionStore      gateway:pending:<id> before IDENTIFY, gateway:apps:<id>:connections:<id> after
+     ├─ ConnectionStore      gateway:pending:<id> before IDENTIFY, gateway:apps:<id>:connections:<id> after – both
+     │                       with the instanceId of the process that has the socket
      └─ SessionStore         sessions, sequence numbers, replay buffers (Lua in SessionStoreScripts)
 SessionDispatcher    an event to every session of an app – the only way other code reaches clients
 ```
@@ -103,7 +104,11 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   timeout from the pending keys in one pipeline; while Redis is down the tick is skipped.
 - RECONNECT (op 6): on shutdown (`@ShutdownHook(10)`: detach every session, RECONNECT, close 1012) and a day before an
   app access token expires (`AppTokenRenewalService` → `ConnectionRegistry.reconnectApp()`: RECONNECT + 4012 – the
-  RESUME renews the token). On startup `SessionStore` detaches every attached session (`@OnRedisReady`).
+  RESUME renews the token).
+- Detach of instances that are gone: on startup (`@OnRedisReady`) and every 15 s on one instance (`@Cron` +
+  `lockService.tryRun`), `SessionStore.detachDeadInstances()` detaches every session whose connection belongs to an
+  instance without a sign of life – or has neither a connection record nor a pending entry (during a RESUME the pending
+  entry tells the instance). Sessions of running instances stay attached; the detach is owner-guarded.
 
 ## Bun WebSocket server
 

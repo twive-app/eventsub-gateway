@@ -93,6 +93,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
                 return app;
             },
         });
+        provideBean("instanceManager", {instanceId: "instance-1"});
         connections = new ConnectionStore();
         provideBean("connectionStore", connections);
         sessions = new SessionStore();

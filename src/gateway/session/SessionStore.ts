@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import z from "zod";
-import {Autowired, Bean, OnRedisReady} from "@core/bean/BeanDecorators.ts";
+import {Autowired, Bean, Cron, OnRedisReady} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
+import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {RedisClient} from "@core/redis/RedisClient.ts";
 import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
@@ -47,6 +49,9 @@ export interface AttachedSession {
     previousConnectionId: string | null;
 }
 
+// The lock of a detach run stays a few seconds – instances whose clocks differ a little don't run it twice.
+const detachLockHoldMs: number = 5000;
+
 const sequenceSchema = z.number().int().min(0);
 const payloadSchema = z.object({
     op: z.number(),
@@ -71,6 +76,12 @@ export class SessionStore {
     private appStore!: AppStore;
 
     @Autowired()
+    private instanceManager!: InstanceManager;
+
+    @Autowired()
+    private lockService!: LockService;
+
+    @Autowired()
     private logger!: Logger;
 
     /** TTL of an attached session: the resume timeout plus two heartbeat intervals, renewed by every heartbeat. */
@@ -85,10 +96,33 @@ export class SessionStore {
         return missed[0].s === seq + 1 ? missed : null;
     }
 
-    /** The connections of the previous process are gone: their sessions become resumable. Once Redis is reachable. */
+    /**
+     * The connections of the previous process are gone: their sessions become resumable once Redis is reachable. The
+     * sessions of other running instances stay attached.
+     */
     @OnRedisReady()
     public async detachPreviousRun(): Promise<void> {
-        await this.detachOrphanedSessions();
+        await this.detachDeadInstances();
+    }
+
+    /**
+     * Every 15 s, on one instance: the sessions of an instance that crashed become resumable within seconds instead of
+     * expiring with their TTL. While Redis is down the run is skipped.
+     */
+    @Cron("*/15 * * * * *")
+    public async detachDeadInstances(): Promise<void> {
+        try {
+            await this.lockService.tryRun(["jobs", "session-detach"], (): Promise<void> =>
+                this.detachOrphanedSessions(), detachLockHoldMs,
+            );
+        } catch (error) {
+            this.logger.warnThrottled(
+                "SESSION",
+                "Could not detach the sessions of instances that are gone",
+                undefined,
+                error,
+            );
+        }
     }
 
     /** Buffered events between two sequence numbers – fills a gap when a dispatch overtook a RESUME. */
@@ -328,7 +362,10 @@ export class SessionStore {
             .filter((payload: GatewayPayload | null): payload is GatewayPayload => payload !== null);
     }
 
-    /** Detaches every session still attached to a connection of the previous process and drops expired ids. */
+    /**
+     * Detaches every session still attached to a connection whose instance is gone – no connection record, an
+     * instance without a sign of life, or a record from before instances had ids – and drops expired ids.
+     */
     private async detachOrphanedSessions(): Promise<void> {
         const clientIds: string[] = await this.appStore.getClientIds();
         let detached: number = 0;
@@ -342,15 +379,30 @@ export class SessionStore {
             );
             await this.removeFromIndex(clientId, ...expired);
 
-            for (const session of sessions) {
-                if (!session?.connectionId) continue;
+            const attached: GatewaySessionData[] = sessions.filter((session: GatewaySessionData | null):
+                session is GatewaySessionData => Boolean(session?.connectionId),
+            );
+            if (attached.length === 0) continue;
 
-                await this.detach(clientId, session.sessionId, session.connectionId);
+            const connectionIds: string[] = attached.map((session: GatewaySessionData): string =>
+                String(session.connectionId),
+            );
+            const instanceIds: (string | null)[] = await this.connectionStore.getInstanceIds(clientId, connectionIds);
+            const alive: Set<string> = await this.instanceManager.aliveInstances(
+                instanceIds.filter((instanceId: string | null): instanceId is string => instanceId !== null),
+            );
+
+            for (const [index, session] of attached.entries()) {
+                const instanceId: string | null = instanceIds[index];
+                if (instanceId !== null && alive.has(instanceId)) continue;
+
+                // Owner-guarded: a session resumed elsewhere meanwhile stays attached.
+                await this.detach(clientId, session.sessionId, connectionIds[index]);
                 detached++;
             }
         }
 
-        if (detached > 0) this.logger.success("SESSION", "Sessions of the previous run detached, clients can RESUME", {
+        if (detached > 0) this.logger.success("SESSION", "Sessions of instances that are gone detached, clients can RESUME", {
             count: detached,
         });
     }

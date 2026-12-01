@@ -1,4 +1,8 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import {InstanceManager} from "@core/instance/InstanceManager.ts";
+import {InstanceStore} from "@core/instance/InstanceStore.ts";
+import {LockService} from "@core/lock/LockService.ts";
+import {LockStore} from "@core/lock/LockStore.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
 import {GatewayProtocol, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
 import {ConnectionStore, type ClaimResult, type PendingConnection} from "@gateway/connection/ConnectionStore.ts";
@@ -15,6 +19,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     let connections: ConnectionStore;
     let sessions: SessionStore;
     let clientIds: string[];
+    let instances: InstanceStore;
 
     /** A connection that sent IDENTIFY/RESUME: pending in Redis and claimed. */
     async function claimed(connectionId: string): Promise<PendingConnection> {
@@ -51,6 +56,11 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         redis.reset();
         clientIds = [app];
         provideBean("appStore", {getClientIds: async (): Promise<string[]> => clientIds});
+        instances = new InstanceStore();
+        provideBean("instanceStore", instances);
+        provideBean("instanceManager", new InstanceManager());
+        provideBean("lockStore", new LockStore());
+        provideBean("lockService", new LockService());
         connections = new ConnectionStore();
         provideBean("connectionStore", connections);
         sessions = new SessionStore();
@@ -258,13 +268,70 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([]);
     });
 
+    /** Makes the connection's record say it belongs to another instance. */
+    async function ownedBy(connectionId: string, instanceId: string): Promise<void> {
+        const key: string = RedisKeys.gateway.connection(app, connectionId);
+        const record: Record<string, unknown> | null = await redis.json<Record<string, unknown>>(key);
+        await redis.raw.send("SET", [key, JSON.stringify({...record, instanceId}), "KEEPTTL"]);
+    }
+
+    /** The connection the session is attached to, null if detached. */
+    async function attachedTo(session: GatewaySessionData): Promise<string | null> {
+        const stored: GatewaySessionData | null = await redis.json(RedisKeys.gateway.session(app, session.sessionId));
+        return stored?.connectionId ?? null;
+    }
+
     test("on startup the sessions of the previous run are detached, so their clients can RESUME", async (): Promise<void> => {
         const session: GatewaySessionData = await identified("c1");
+        // Its process stopped – its sign of life is gone.
+        await ownedBy("c1", "previous-run");
 
         // A new process: once Redis is reachable (@OnRedisReady), its SessionStore detaches the old sessions.
         await new SessionStore().detachPreviousRun();
 
         expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: null});
-        expect(redis.logger.messages("success")).toContain("Sessions of the previous run detached, clients can RESUME");
+        expect(redis.logger.messages("success")).toContain("Sessions of instances that are gone detached, clients can RESUME");
+    });
+
+    test("only the sessions of instances that are gone are detached – another running instance keeps its own", async (): Promise<void> => {
+        const onOther: GatewaySessionData = await identified("c1");
+        const onGone: GatewaySessionData = await identified("c2");
+        const withoutRecord: GatewaySessionData = await identified("c3");
+        const onThis: GatewaySessionData = await identified("c4");
+        await instances.markAlive({instanceId: "other", startedAt: 1}, 15000);
+        await ownedBy("c1", "other");
+        await ownedBy("c2", "gone");
+        await redis.raw.del(RedisKeys.gateway.connection(app, "c3"));
+
+        await sessions.detachDeadInstances();
+
+        expect(await attachedTo(onOther)).toBe("c1");
+        expect(await attachedTo(onGone)).toBeNull();
+        expect(await attachedTo(withoutRecord)).toBeNull();
+        expect(await attachedTo(onThis)).toBe("c4");
+    });
+
+    test("a session in the middle of a RESUME stays attached – the pending entry tells its instance", async (): Promise<void> => {
+        const session: GatewaySessionData = await identified("c1");
+        // RESUME on c2: the session already points to c2, the promotion of c2's pending entry hasn't run yet.
+        await sessions.detach(app, session.sessionId, "c1");
+        await connections.createPending("c2", "203.0.113.5");
+        const key: string = RedisKeys.gateway.session(app, session.sessionId);
+        const stored: GatewaySessionData | null = await redis.json(key);
+        await redis.raw.send("SET", [key, JSON.stringify({...stored, connectionId: "c2"}), "KEEPTTL"]);
+
+        await sessions.detachDeadInstances();
+
+        expect(await attachedTo(session)).toBe("c2");
+    });
+
+    test("the periodic run is skipped while another instance runs it", async (): Promise<void> => {
+        const session: GatewaySessionData = await identified("c1");
+        await ownedBy("c1", "gone");
+        await new LockStore().acquire(["jobs", "session-detach"], "other:token", 30000);
+
+        await sessions.detachDeadInstances();
+
+        expect(await attachedTo(session)).toBe("c1");
     });
 });

@@ -27,6 +27,7 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
     beforeEach((): void => {
         redis.reset();
         provideBean("appStore", {getClientIds: async (): Promise<string[]> => []});
+        provideBean("instanceManager", {instanceId: "instance-1"});
         connections = new ConnectionStore();
         provideBean("connectionStore", connections);
         sessions = new SessionStore();
@@ -45,8 +46,19 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
         redis.configure({GATEWAY_IDENTIFY_TIMEOUT: "5000"});
         await connections.createPending("c1", "203.0.113.5");
 
-        expect(await redis.json(RedisKeys.gateway.pendingConnection("c1"))).toMatchObject({connectionId: "c1", remoteAddress: "203.0.113.5", authenticating: false});
+        expect(await redis.json(RedisKeys.gateway.pendingConnection("c1"))).toMatchObject({connectionId: "c1", remoteAddress: "203.0.113.5", authenticating: false, instanceId: "instance-1"});
         expect(await redis.ttl(RedisKeys.gateway.pendingConnection("c1"))).toBeWithin(4000, 5001);
+    });
+
+    test("getInstanceIds: the instance of the record, of the pending entry during a RESUME, else null", async (): Promise<void> => {
+        await sessions.create(app, null, await claimed("c1"));
+        await connections.createPending("c2", "203.0.113.5");
+        // A record from before instances had ids.
+        await redis.raw.set(RedisKeys.gateway.connection(app, "c3"), JSON.stringify({connectionId: "c3", sessionId: "s3", remoteAddress: "203.0.113.5", connectedAt: 1, lastHeartbeatAt: 1}));
+
+        expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({instanceId: "instance-1"});
+        expect(await connections.getInstanceIds(app, ["c1", "c2", "c3", "missing"])).toEqual(["instance-1", "instance-1", null, null]);
+        expect(await connections.getInstanceIds(app, [])).toEqual([]);
     });
 
     test("two IDENTIFYs on one connection at the same time: one is claimed, the other busy", async (): Promise<void> => {

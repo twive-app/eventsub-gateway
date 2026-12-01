@@ -69,6 +69,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         redis.reset();
         live = new Map<string, Client>();
         provideBean("appStore", {getClientIds: async (): Promise<string[]> => []});
+        provideBean("instanceManager", {instanceId: "instance-1"});
         connections = new ConnectionStore();
         provideBean("connectionStore", connections);
         sessions = new SessionStore();

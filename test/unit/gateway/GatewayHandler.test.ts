@@ -34,7 +34,7 @@ interface TestConnection extends Outcome {
 }
 
 const app: App = {clientId, botUserId: null, subscriptionTypes: null, conduitId: "conduit-1", hasAuthorizationSubscriptions: true, lastActiveAt: null, createdAt: 0, updatedAt: 0};
-const pending: PendingConnection = {connectionId: "c1", remoteAddress: address, connectedAt: 0, authenticating: true};
+const pending: PendingConnection = {connectionId: "c1", remoteAddress: address, connectedAt: 0, authenticating: true, instanceId: "instance-1"};
 
 let connections: Map<string, TestConnection>;
 let handler: GatewayHandler;

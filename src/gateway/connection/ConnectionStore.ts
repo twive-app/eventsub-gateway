@@ -1,6 +1,7 @@
 import z from "zod";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {ConfigManager} from "@core/config/ConfigManager.ts";
+import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {RedisClient} from "@core/redis/RedisClient.ts";
 import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
@@ -11,14 +12,20 @@ const pendingConnectionSchema = z.object({
     remoteAddress: z.string(),
     connectedAt: z.number(),
     authenticating: z.boolean(),
+    // Null for entries written before instances had ids.
+    instanceId: z.string().nullable().default(null),
 });
 
-/** A connection that hasn't identified yet – `authenticating` while IDENTIFY/RESUME runs. */
+/**
+ * A connection that hasn't identified yet – `authenticating` while IDENTIFY/RESUME runs, `instanceId` is the instance
+ * whose socket it is.
+ */
 export interface PendingConnection {
     connectionId: string;
     remoteAddress: string;
     connectedAt: number;
     authenticating: boolean;
+    instanceId: string | null;
 }
 
 const gatewayConnectionSchema = z.object({
@@ -27,15 +34,17 @@ const gatewayConnectionSchema = z.object({
     remoteAddress: z.string(),
     connectedAt: z.number(),
     lastHeartbeatAt: z.number(),
+    instanceId: z.string().nullable().default(null),
 });
 
-/** An identified connection with its session and last heartbeat. */
+/** An identified connection with its session, last heartbeat and the instance whose socket it is. */
 interface GatewayConnectionData {
     connectionId: string;
     sessionId: string;
     remoteAddress: string;
     connectedAt: number;
     lastHeartbeatAt: number;
+    instanceId: string | null;
 }
 
 /** Identifies a connection and (once identified) its app and session. */
@@ -73,7 +82,10 @@ export class ConnectionStore {
     @Autowired()
     private redisClient!: RedisClient;
 
-    /** Stores a new connection as pending – it expires after the identify timeout. */
+    @Autowired()
+    private instanceManager!: InstanceManager;
+
+    /** Stores a new connection of this instance as pending – it expires after the identify timeout. */
     public async createPending(connectionId: string, remoteAddress: string): Promise<void> {
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
             this.addPending(multi, {
@@ -81,6 +93,7 @@ export class ConnectionStore {
                 remoteAddress,
                 connectedAt: Date.now(),
                 authenticating: false,
+                instanceId: this.instanceManager.instanceId,
             });
         });
     }
@@ -135,6 +148,8 @@ export class ConnectionStore {
             remoteAddress: pending.remoteAddress,
             connectedAt: pending.connectedAt,
             lastHeartbeatAt: Date.now(),
+            // IDENTIFY and RESUME run on the instance that has the socket.
+            instanceId: this.instanceManager.instanceId,
         };
 
         multi.del(RedisKeys.gateway.pendingConnection(pending.connectionId));
@@ -194,6 +209,27 @@ export class ConnectionStore {
                 connection: this.redisClient.parse(replies[index], gatewayConnectionSchema),
             };
         });
+    }
+
+    /**
+     * The instance of each connection of an app, in one round trip – from the identified record, or from the pending
+     * entry while a RESUME promotes it; null if neither exists (or it was written before instances had ids).
+     */
+    public async getInstanceIds(clientId: string, connectionIds: string[]): Promise<(string | null)[]> {
+        if (connectionIds.length === 0) return [];
+
+        const replies: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
+            for (const connectionId of connectionIds) {
+                multi.get(RedisKeys.gateway.connection(clientId, connectionId));
+                multi.get(RedisKeys.gateway.pendingConnection(connectionId));
+            }
+        });
+
+        return connectionIds.map((_connectionId: string, index: number): string | null =>
+            this.redisClient.parse(replies[index * 2], gatewayConnectionSchema)?.instanceId
+            ?? this.redisClient.parse(replies[index * 2 + 1], pendingConnectionSchema)?.instanceId
+            ?? null,
+        );
     }
 
     /** Deletes the keys of a closed connection. */
