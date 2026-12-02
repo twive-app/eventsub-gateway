@@ -277,6 +277,8 @@ for both ports. No sticky sessions are needed:
   buffer with its next heartbeat at the latest.
 - **Background work** – the conduit check, the inactivity cleanup, setting up an app, one user's subscriptions – runs
   on one instance at a time (locks in Redis). Token renewal (`RECONNECT`) runs on every instance for its own clients.
+- **Versions:** all instances must speak the same cluster protocol – a new one checks the running ones on start and
+  stops if one differs (see [updating](#9-updating)).
 - **A crashed instance:** within about 30 seconds its sessions become resumable and its connections stop counting
   against `GATEWAY_MAX_CONNECTIONS_PER_IP`; its clients reconnect to the others.
 - **Monitoring:** `GET /health`, the health push and `GET /metrics` describe the instance that answers – `instanceId`
@@ -423,9 +425,12 @@ within a few seconds. The clients connect to the new one, RESUME and get the eve
 replace the executable and `sudo systemctl restart eventsub-gateway`.
 
 With [several instances](#several-instances), update them one after another: each one's clients RESUME on the others
-meanwhile, nothing is missed. A gateway version from before several instances were supported must never run next to
-another instance on the same Redis – stop it before the first new one starts. To pin a version, use the image tag
-`vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
+meanwhile, nothing is missed. That works as long as both versions share the same cluster protocol – the release notes
+say when a major version raises it. Then stop every instance first and start the new ones after: an instance refuses
+to start next to one with another cluster protocol (exit code 1, error `Another gateway version runs on this Redis
+database`) and Docker or systemd keep restarting it until the old ones are gone. A gateway version from before several
+instances were supported can't be detected – stop it before the first new one starts. To pin a version, use the image
+tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
 
 ### Image tags
 
@@ -586,7 +591,8 @@ left out.
 
 **The gateway doesn't start.** It exits with code 1 and one message naming every variable that is missing or invalid,
 e.g. `missing required variables: TWITCH_WEBHOOK_CALLBACK_URL, TWITCH_WEBHOOK_SECRET (or TWITCH_WEBHOOK_SECRET_FILE)`.
-Look at `docker compose logs eventsub-gateway`.
+Look at `docker compose logs eventsub-gateway`. `Another gateway version runs on this Redis database, stop it first`
+lists the running instances with another cluster protocol – stop them, see [updating](#9-updating).
 
 **Clients are closed with `4004`.** The reason says what's wrong: `Invalid clientId or clientSecret` – the app's client
 id/secret from the Twitch Developer Console (not the webhook secret); `Invalid botUserId` – the user id doesn't exist.

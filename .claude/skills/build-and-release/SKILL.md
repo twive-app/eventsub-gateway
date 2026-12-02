@@ -13,8 +13,9 @@ summary for changing those parts – keep both in sync with it. Configuration op
 - `package.json` always keeps `"version": "0.0.0"` – CI fails otherwise. The version comes **only from the git tag**
   `vX.Y.Z` (prereleases `-alpha.N`, `-beta.N`, `-rc.N`); `release.yaml` and `docker-publish.yml` write it while
   building. Images from `dev` report `<latest tag>-dev.<short sha>`, local builds `0.0.0`.
-- Which bump (`.github/RELEASING.md` section 1): a protocol break, a removed or renamed variable or a changed default
-  = major; additions = minor; fixes and dependency updates = patch.
+- Which bump (`.github/RELEASING.md` section 1): a protocol break, a removed or renamed variable, a changed default or
+  a raised `clusterProtocol` (the notes tell operators to stop every instance first) = major; additions = minor;
+  fixes and dependency updates = patch.
 - Bun is pinned in `engines.bun` **and** `ARG BUN_VERSION` of the `Dockerfile` – bump both (`setup-bun` reads
   `package.json`; Dependabot doesn't update either).
 

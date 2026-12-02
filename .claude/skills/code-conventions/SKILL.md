@@ -285,3 +285,7 @@ gateway:limits:instances:<instanceId>:addresses         HASH    an instance's sh
   it again (e.g. the replay buffer on the next heartbeat). `RedisPubSubClient` is the only subscribed connection,
   channels come from `RedisKeys` like keys (Pub/Sub ignores the database number – the instance id keeps two
   deployments on one Redis apart).
+- **Raise `clusterProtocol` (`InstanceManager`) when the previous version can't read what this one writes** – a key,
+  a JSON record (a new required field, a renamed one), a Lua script's data, an `@InstanceMessage` type or schema. An
+  instance refuses to start next to one with another protocol, so such an update stops every instance first; it is a
+  major release and its notes say so. Additions an older instance ignores (an optional field, a new key) keep it.
