@@ -49,7 +49,6 @@ import "@health/HealthMetricsController";
 import "@core/http/HttpServer";
 
 import {Autowired, MainClass} from "@core/bean/BeanDecorators.ts";
-import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import packageJson from "../package.json";
 
@@ -58,9 +57,6 @@ import packageJson from "../package.json";
 export class Main {
     @Autowired()
     private logger!: Logger;
-
-    @Autowired()
-    private instanceManager!: InstanceManager;
 
     public constructor() {
         this.logger.header();
