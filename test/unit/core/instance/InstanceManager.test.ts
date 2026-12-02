@@ -1,10 +1,10 @@
 import {beforeEach, describe, expect, test} from "bun:test";
 import z from "zod";
 import {InstanceMessage} from "@core/bean/BeanDecorators.ts";
-import {InstanceManager} from "@core/instance/InstanceManager.ts";
+import {clusterProtocol, InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {InstanceAlive} from "@core/instance/InstanceStore.ts";
 import {provideBean} from "../../../helpers.ts";
-import {LoggerMockup} from "../../../mockups/LoggerMockup.ts";
+import {type LogEntry, LoggerMockup} from "../../../mockups/LoggerMockup.ts";
 
 /** A bean with a handler for messages from other instances. */
 class TestReceiver {
@@ -28,6 +28,8 @@ describe("InstanceManager", (): void => {
     let redisDown: boolean;
     let gone: string[];
     let forgotten: string[];
+    let running: Map<string, number | null>;
+    let shutdowns: {reason: string; exitCode: number}[];
 
     beforeEach((): void => {
         logger = new LoggerMockup();
@@ -37,12 +39,26 @@ describe("InstanceManager", (): void => {
         redisDown = false;
         gone = [];
         forgotten = [];
+        running = new Map<string, number | null>();
+        shutdowns = [];
         published = [];
         inbox = null;
         receiver = new TestReceiver();
         provideBean("testReceiver", receiver);
         provideBean("logger", logger);
+        provideBean("processManager", {
+            shutdown: async (reason: string, exitCode: number): Promise<void> => {
+                shutdowns.push({
+                    reason,
+                    exitCode,
+                });
+            },
+        });
         provideBean("instanceStore", {
+            getRunningProtocols: async (): Promise<Map<string, number | null>> => {
+                if (redisDown) throw new Error("Redis is not connected");
+                return running;
+            },
             markAlive: async (entry: InstanceAlive, ttlMs: number): Promise<void> => {
                 if (redisDown) throw new Error("Redis is not connected");
                 marked.push({
@@ -179,5 +195,31 @@ describe("InstanceManager", (): void => {
         expect(await instance.goneInstances()).toEqual(["crashed"]);
         await instance.forgetGone(["crashed"]);
         expect(forgotten).toEqual(["crashed"]);
+    });
+
+    test("the sign of life carries the cluster protocol; instances with the same one may run side by side", async (): Promise<void> => {
+        const instance: InstanceManager = new InstanceManager();
+        running.set("other", clusterProtocol);
+        running.set(instance.instanceId, clusterProtocol);
+
+        await instance.register();
+
+        expect(marked[0].alive.protocol).toBe(clusterProtocol);
+        expect(shutdowns).toEqual([]);
+    });
+
+    test.each([
+        ["another protocol", clusterProtocol + 1, `(protocol ${clusterProtocol + 1})`],
+        ["no protocol", null, "(protocol unknown)"],
+    ])("next to an instance with %s the gateway stops before it registers", async (_name: string, protocol: number | null, label: string): Promise<void> => {
+        running.set("other", protocol);
+
+        await new InstanceManager().register();
+
+        expect(shutdowns).toEqual([{reason: "incompatible instance", exitCode: 1}]);
+        expect(marked).toEqual([]);
+        expect(inbox).toBeNull();
+        expect(logger.messages("error")).toEqual(["Another gateway version runs on this Redis database, stop it first"]);
+        expect(logger.entries.find((entry: LogEntry): boolean => entry.level === "error")?.fields?.instances).toEqual([`other ${label}`]);
     });
 });

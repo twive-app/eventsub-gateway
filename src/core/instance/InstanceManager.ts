@@ -11,6 +11,14 @@ import {
 import {BeanManager, type BoundHandler} from "@core/bean/BeanManager.ts";
 import type {InstanceStore} from "@core/instance/InstanceStore.ts";
 import type {Logger} from "@core/logging/Logger.ts";
+import type {ProcessManager} from "@core/process/ProcessManager.ts";
+
+/**
+ * The cluster protocol: raise it whenever a change makes Redis data or instance messages unreadable for the previous
+ * version (a key, a JSON record, a Lua script, an @InstanceMessage). Instances with another protocol must not run on
+ * the same Redis database – a new one refuses to start next to them, so such an update stops every instance first.
+ */
+export const clusterProtocol: number = 1;
 
 // The sign of life is renewed every 5 s (the @Cron below) – an instance that stops renewing counts as gone after 15 s.
 const aliveTtlMs: number = 15000;
@@ -37,12 +45,29 @@ export class InstanceManager {
     @Autowired()
     private logger!: Logger;
 
+    @Autowired()
+    private processManager!: ProcessManager;
+
     public readonly instanceId: string = crypto.randomUUID();
     private readonly startedAt: number = Date.now();
 
-    /** Listens to its inbox and announces this instance once Redis is reachable. */
+    /**
+     * Listens to its inbox and announces this instance once Redis is reachable – or stops the gateway if an instance
+     * with another cluster protocol runs on the same database (src/core is imported first, so this listener runs
+     * before the others touch any data).
+     */
     @OnRedisReady()
     public async register(): Promise<void> {
+        const incompatible: string[] = await this.incompatibleInstances();
+        if (incompatible.length > 0) {
+            this.logger.error("CLUSTER", "Another gateway version runs on this Redis database, stop it first", {
+                id: this.instanceId,
+                protocol: clusterProtocol,
+                instances: incompatible,
+            });
+            return await this.processManager.shutdown("incompatible instance", 1);
+        }
+
         try {
             await this.instanceStore.subscribe(this.instanceId, (message: string): void => {
                 void this.receive(message);
@@ -170,11 +195,35 @@ export class InstanceManager {
         }
     }
 
+    /**
+     * Running instances with another cluster protocol, as "<instanceId> (protocol <n>)" – none if Redis can't tell
+     * (this runs only once, a failure must not keep the instance from its inbox).
+     */
+    private async incompatibleInstances(): Promise<string[]> {
+        let protocols: Map<string, number | null>;
+        try {
+            protocols = await this.instanceStore.getRunningProtocols();
+        } catch (error) {
+            this.logger.warn("CLUSTER", "Could not check the versions of the other instances", {
+                id: this.instanceId,
+            }, error);
+            return [];
+        }
+        return [...protocols]
+            .filter(([instanceId, protocol]: [string, number | null]): boolean =>
+                instanceId !== this.instanceId && protocol !== clusterProtocol,
+            )
+            .map(([instanceId, protocol]: [string, number | null]): string =>
+                `${instanceId} (protocol ${protocol ?? "unknown"})`,
+            );
+    }
+
     /** Writes the sign of life with its TTL. */
     private async markAlive(): Promise<void> {
         await this.instanceStore.markAlive({
             instanceId: this.instanceId,
             startedAt: this.startedAt,
+            protocol: clusterProtocol,
         }, aliveTtlMs);
     }
 }

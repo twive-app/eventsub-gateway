@@ -183,6 +183,10 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher across instances", (): 
      */
     function startInstance(): TestInstance {
         const live: Map<string, Client> = new Map<string, Client>();
+        // Every instance has the same cluster protocol – none of them may stop.
+        provideBean("processManager", {
+            shutdown: (): Promise<void> => Promise.reject(new Error("unexpected shutdown")),
+        });
         const instanceManager: InstanceManager = new InstanceManager();
         provideBean("instanceManager", instanceManager);
         const connections: ConnectionStore = new ConnectionStore();

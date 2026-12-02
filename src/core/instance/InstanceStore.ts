@@ -1,3 +1,4 @@
+import z, {type ZodSafeParseResult} from "zod";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {RedisClient} from "@core/redis/RedisClient.ts";
 import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
@@ -8,7 +9,14 @@ import type {RedisMessageListener, RedisPubSubClient} from "@core/redis/RedisPub
 export interface InstanceAlive {
     instanceId: string;
     startedAt: number;
+    // The cluster protocol of its version (InstanceManager) – instances with another one must not run side by side.
+    protocol: number;
 }
+
+// Only the protocol is read back – a sign of life without one comes from an incompatible version.
+const aliveProtocolSchema = z.object({
+    protocol: z.number().int(),
+});
 
 /**
  * Owns the instance keys in Redis: one sign of life per running instance, expiring unless it is renewed, and one
@@ -63,6 +71,28 @@ export class InstanceStore {
         const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.cluster.instancesIndex());
         const alive: Set<string> = await this.getAlive(instanceIds);
         return instanceIds.filter((instanceId: string): boolean => !alive.has(instanceId));
+    }
+
+    /**
+     * The cluster protocol of every running instance in the index, by instance id – null if its sign of life has
+     * none (written by an incompatible version).
+     */
+    public async getRunningProtocols(): Promise<Map<string, number | null>> {
+        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.cluster.instancesIndex());
+        const values: unknown[] = await this.redisClient.mGet(
+            instanceIds.map((instanceId: string): string => RedisKeys.cluster.instanceAlive(instanceId)),
+            z.unknown(),
+        );
+
+        const protocols: Map<string, number | null> = new Map<string, number | null>();
+        instanceIds.forEach((instanceId: string, index: number): void => {
+            // null = no sign of life – the instance is gone.
+            if (values[index] === null) return;
+
+            const parsed: ZodSafeParseResult<{protocol: number}> = aliveProtocolSchema.safeParse(values[index]);
+            protocols.set(instanceId, parsed.success ? parsed.data.protocol : null);
+        });
+        return protocols;
     }
 
     /** Takes gone instances out of the index once their leftovers are cleaned up. */

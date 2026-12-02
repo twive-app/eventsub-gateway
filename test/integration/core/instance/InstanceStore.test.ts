@@ -28,17 +28,17 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
     afterAll(async (): Promise<void> => await redis.close());
 
     test("the sign of life is stored with its TTL, a renewal resets it", async (): Promise<void> => {
-        await instances.markAlive({instanceId: "i1", startedAt: 1}, 1000);
-        await instances.markAlive({instanceId: "i1", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "i1", startedAt: 1, protocol: 1}, 1000);
+        await instances.markAlive({instanceId: "i1", startedAt: 1, protocol: 1}, 15000);
 
-        expect(await redis.json(RedisKeys.cluster.instanceAlive("i1"))).toEqual({instanceId: "i1", startedAt: 1});
+        expect(await redis.json(RedisKeys.cluster.instanceAlive("i1"))).toEqual({instanceId: "i1", startedAt: 1, protocol: 1});
         expect(await redis.ttl(RedisKeys.cluster.instanceAlive("i1"))).toBeGreaterThan(14000);
     });
 
     test("getAlive returns only the instances whose sign of life still exists", async (): Promise<void> => {
-        await instances.markAlive({instanceId: "alive", startedAt: 1}, 15000);
-        await instances.markAlive({instanceId: "stopped", startedAt: 1}, 15000);
-        await instances.markAlive({instanceId: "crashed", startedAt: 1}, 50);
+        await instances.markAlive({instanceId: "alive", startedAt: 1, protocol: 1}, 15000);
+        await instances.markAlive({instanceId: "stopped", startedAt: 1, protocol: 1}, 15000);
+        await instances.markAlive({instanceId: "crashed", startedAt: 1, protocol: 1}, 50);
         await instances.remove("stopped");
         await Bun.sleep(80);
 
@@ -61,9 +61,9 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
     });
 
     test("the index keeps every instance until it is forgotten; getGone lists those without a sign of life", async (): Promise<void> => {
-        await instances.markAlive({instanceId: "alive", startedAt: 1}, 15000);
-        await instances.markAlive({instanceId: "stopped", startedAt: 1}, 15000);
-        await instances.markAlive({instanceId: "crashed", startedAt: 1}, 50);
+        await instances.markAlive({instanceId: "alive", startedAt: 1, protocol: 1}, 15000);
+        await instances.markAlive({instanceId: "stopped", startedAt: 1, protocol: 1}, 15000);
+        await instances.markAlive({instanceId: "crashed", startedAt: 1, protocol: 1}, 50);
         await instances.remove("stopped");
         await Bun.sleep(80);
 
@@ -72,5 +72,21 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
         await instances.forget(["crashed", "stopped"]);
         expect(await instances.getGone()).toEqual([]);
         expect(await redis.client.getSetMembers(RedisKeys.cluster.instancesIndex())).toEqual(["alive"]);
+    });
+
+    test("getRunningProtocols reads the protocol of every running instance – null if its sign of life has none", async (): Promise<void> => {
+        await instances.markAlive({instanceId: "current", startedAt: 1, protocol: 1}, 15000);
+        await instances.markAlive({instanceId: "newer", startedAt: 1, protocol: 2}, 15000);
+        await instances.markAlive({instanceId: "stopped", startedAt: 1, protocol: 1}, 15000);
+        await instances.remove("stopped");
+        // A sign of life from a version before the protocol existed.
+        await instances.markAlive({instanceId: "older", startedAt: 1, protocol: 1}, 15000);
+        await redis.client.set(RedisKeys.cluster.instanceAlive("older"), {instanceId: "older", startedAt: 1});
+
+        expect(await instances.getRunningProtocols()).toEqual(new Map<string, number | null>([
+            ["current", 1],
+            ["newer", 2],
+            ["older", null],
+        ]));
     });
 });

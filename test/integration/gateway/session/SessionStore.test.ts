@@ -299,7 +299,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const onGone: GatewaySessionData = await identified("c2");
         const withoutRecord: GatewaySessionData = await identified("c3");
         const onThis: GatewaySessionData = await identified("c4");
-        await instances.markAlive({instanceId: "other", startedAt: 1}, 15000);
+        await instances.markAlive({instanceId: "other", startedAt: 1, protocol: 1}, 15000);
         await ownedBy("c1", "other");
         await ownedBy("c2", "gone");
         await redis.raw.del(RedisKeys.gateway.connection(app, "c3"));
