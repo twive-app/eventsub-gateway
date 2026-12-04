@@ -715,6 +715,7 @@ Counters (since the start, `_total`):
 |--------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | `webhook_messages_total{type,result}`                                                            | Webhook requests from Twitch: `accepted`, `duplicate`, `outdated`, `invalid_signature`, `no_conduit`, … |
 | `events_dispatched_total{event}`                                                                 | Events dispatched to the sessions, e.g. `CHANNEL_CHEER`                                                 |
+| `events_unrouted_total{event}`                                                                   | Events no session received – no session, or none whose `events` or [shard](GATEWAY.md#sharding) matches |
 | `authentications_total{op,result}`                                                               | IDENTIFY/RESUME: `ok`, `invalid_credentials`, `twitch_unavailable`, `session_not_found`, …              |
 | `connections_opened_total`, `connections_rejected_total{code}`, `connections_closed_total{code}` | WebSocket connections and their close codes                                                             |
 | `twitch_requests_total{status}`                                                                  | Requests to the Twitch API: `ok`, the HTTP status of an error, or `error` (unreachable)                 |

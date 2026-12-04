@@ -11,7 +11,7 @@ wss://<gateway-host>/?v=1
 The host is the one of your gateway – e.g. `wss://gateway.example.com` behind your reverse proxy (see the
 [setup guide](SETUP.md)), locally `ws://localhost:3001`. To RESUME, you connect to the same URL again.
 
-| Query parameter | Value |  Required   | Description                                                                                                                                       |
+| Query parameter | Value |   Required  | Description                                                                                                                                       |
 |-----------------|-------|:-----------:|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | `v`             | `1`   | recommended | API version your client speaks – without it, you always get the latest version. Any other value closes the connection with [`4009`](#close-codes) |
 
@@ -126,6 +126,7 @@ Send IDENTIFY or RESUME within 30 seconds after connecting, otherwise the connec
 | `botUserId`         | no       | User id of your bot account – needed for chat events via the `channel:bot` scope. Omit it to keep the stored value, send `null` to remove it. An unknown user closes the connection with `4004`                                                                                                          |
 | `subscriptionTypes` | no       | Only subscribe to these types for authorized users (dispatch name or EventSub type, up to 250). Omit it to keep the stored value, send `null` for every type the scopes allow. An unknown name – or a type the gateway never creates for a user, e.g. `channel.raid` – closes the connection with `4010` |
 | `events`            | no       | Only receive these events (dispatch name or EventSub type, up to 250). Omit to receive everything. An unknown name closes the connection with `4010` – how it differs from `subscriptionTypes`: [below](#subscriptiontypes-or-events)                                                                    |
+| `shard`             | no       | `[id, count]`: only receive the events of the channels whose user id % `count` is `id` – for one application with many channels in several processes, see [sharding](#sharding). Omit to receive every channel. Anything but `0 ≤ id < count ≤ 256` closes the connection with `4013`                    |
 
 The answer is READY, or INVALID_SESSION if the application could not be set up. Wrong credentials close the
 connection with `4004`; if Twitch can't be reached to check them, you get INVALID_SESSION "Twitch is unavailable, try
@@ -185,9 +186,67 @@ Which one you need:
   }
   ```
 
+- **One application with very many channels in several processes of the same client:** not `events` – every process
+  would get every channel. Give each process a [shard](#sharding) instead.
 - **Gateway events or HTTP subscriptions:** `SUBSCRIPTION_REVOKED`, `SUBSCRIPTION_FAILED`, `USER_SUBSCRIBED` and the
   events of the subscriptions you created over [HTTP](#subscribing-to-other-channels-http) can only be filtered with
   `events` – list them there, or they are left out once you send a filter.
+
+#### Sharding
+
+An application with very many channels can split them over several processes: every process sends IDENTIFY with
+its own `shard` – `[0, 3]`, `[1, 3]` and `[2, 3]` for three – and gets only the events of its channels. Every event of
+a channel goes to the same shard, in order. Which shard a channel belongs to is a fixed formula, so every process (and
+anything else of yours, e.g. a dashboard that wants to reach the bot of a channel) can work it out itself:
+
+```
+shard = channel user id % shard count
+```
+
+| Channel (user id) | With 3 shards     |
+|-------------------|-------------------|
+| `141981764`       | 141981764 % 3 = 2 |
+| `12826`           | 12826 % 3 = 1     |
+| `44322889`        | 44322889 % 3 = 1  |
+
+User ids are strings of digits that may exceed what a 64-bit float holds exactly – compute with integers:
+
+```js
+const shardOf = (userId, shardCount) => Number(BigInt(userId) % BigInt(shardCount));
+```
+
+```python
+def shard_of(user_id: str, shard_count: int) -> int:
+    return int(user_id) % shard_count
+```
+
+The channel of an event is the user its subscription is for:
+
+| Event                                                   | Channel                                                                         |
+|---------------------------------------------------------|---------------------------------------------------------------------------------|
+| Channel and stream events                               | `broadcaster_user_id` of the subscription's condition                           |
+| `CHANNEL_RAID`                                          | `to_broadcaster_user_id` or `from_broadcaster_user_id` – the one you subscribed |
+| User events (`USER_UPDATE`, `USER_WHISPER_MESSAGE` …)   | `user_id` of the condition                                                      |
+| `USER_AUTHORIZATION_GRANT`, `USER_AUTHORIZATION_REVOKE` | `user_id` of the event                                                          |
+| `USER_SUBSCRIBED`                                       | `userId`                                                                        |
+| `SUBSCRIPTION_REVOKED`, `SUBSCRIPTION_FAILED`           | the user of the condition                                                       |
+| Events of no channel (e.g. extensions, drops)           | none – always shard 0                                                           |
+
+What else to know:
+
+- **READY** has the session's `shard`, and `authorizedUserIds` holds only the users of its channels. A user who
+  authorizes the application later arrives at their shard as `USER_AUTHORIZATION_GRANT` and `USER_SUBSCRIBED`.
+- **RESUME** keeps the shard of the session; a new shard needs a new IDENTIFY. The replay buffer only holds the
+  shard's events.
+- **`shard` and `events` work together:** the shard picks the channels, `events` the events of them.
+- **A shard without a connected session** buffers its events like any session waiting for RESUME – the other shards
+  don't take them over. A shard nobody identified with gets nothing: start every shard from `0` to `count - 1`. The
+  gateway counts such events as `events_unrouted` ([metrics](SETUP.md#prometheus)).
+- **Sessions without `shard`** get every channel, next to the sharded ones – e.g. a monitoring service.
+- **Two sessions with the same shard** both get its events.
+- **Changing the number of shards** works without a gap, because several counts may be used at once: start the new
+  processes (e.g. `[0, 6]` … `[5, 6]`), and once they are READY, stop the old ones (`[0, 3]` … `[2, 3]`). In between,
+  both get the same events.
 
 ### READY (DISPATCH)
 
@@ -207,7 +266,8 @@ Which one you need:
       "accessToken": "app access token"
     },
     "authorizedUserIds": ["111", "222"],
-    "events": null
+    "events": null,
+    "shard": null
   }
 }
 ```
@@ -220,8 +280,9 @@ Which one you need:
 | `application.subscriptionTypes` | The types subscribed for authorized users (EventSub types), or `null` for all   |
 | `application.conduitId`         | The EventSub conduit the gateway manages for your application                   |
 | `application.accessToken`       | A valid app access token for your own Helix calls (renewed with RESUMED, below) |
-| `authorizedUserIds`             | Users who have authorized your application so far                               |
+| `authorizedUserIds`             | Users who have authorized your application so far – with a shard, only its own  |
 | `events`                        | Your event filter as dispatch names, or `null` for all events                   |
+| `shard`                         | Your shard as `[id, count]`, or `null` for every channel                        |
 
 Store `sessionId` and the last `s` you received – you need both to RESUME.
 
@@ -394,6 +455,7 @@ connection stays open and the 30 seconds for IDENTIFY start again – wait 1–5
 | 4010 | Invalid events        | –             | fix the list            | Invalid name in `events` or `subscriptionTypes`                            |
 | 4011 | Session replaced      | moved         | don't reconnect         | The session was resumed on another connection                              |
 | 4012 | Reconnect requested   | resumable     | RESUME                  | Sent after RECONNECT, e.g. to renew the app access token                   |
+| 4013 | Invalid shard         | –             | fix `shard`             | `shard` isn't `[id, count]` with `0 ≤ id < count ≤ 256`                    |
 | 1012 | Service restart       | resumable     | RESUME                  | The gateway restarts (sent after RECONNECT)                                |
 
 **Reading too slowly:** the server buffers frames your client hasn't read yet. If it falls behind by more than half

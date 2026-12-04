@@ -4,7 +4,8 @@
 //
 // Optional: GATEWAY_URL – URL of the gateway to connect to, also for RESUME (default ws://localhost:3001),
 //           SUBSCRIPTION_TYPES – only subscribe to these for authorized users, EVENTS – only receive these
-//           (both comma separated, e.g. "channel.chat.message,stream.online").
+//           (both comma separated, e.g. "channel.chat.message,stream.online"),
+//           SHARD – only the channels of one shard, as id/count (e.g. "1/3" – start one process per shard).
 // Uses the global WebSocket (Bun, Node ≥ 22, browsers) – no dependencies.
 
 const GATEWAY_URL = process.env.GATEWAY_URL ?? "ws://localhost:3001";
@@ -18,9 +19,19 @@ if (!credentials.clientId || !credentials.clientSecret) {
     process.exit(1);
 }
 
-const Op = {Hello: 0, Identify: 1, Resume: 2, Dispatch: 3, Heartbeat: 4, HeartbeatAck: 5, Reconnect: 6, InvalidSession: 7};
-// Don't reconnect: wrong credentials/bot, unsupported version, unknown events/types, session resumed elsewhere.
-const fatalCloseCodes = new Set([4004, 4009, 4010, 4011]);
+const Op = {
+    Hello: 0,
+    Identify: 1,
+    Resume: 2,
+    Dispatch: 3,
+    Heartbeat: 4,
+    HeartbeatAck: 5,
+    Reconnect: 6,
+    InvalidSession: 7
+};
+// Don't reconnect: wrong credentials/bot, unsupported version, unknown events/types, session resumed elsewhere,
+// invalid shard.
+const fatalCloseCodes = new Set([4004, 4009, 4010, 4011, 4013]);
 // Reconnect, but with a new session (IDENTIFY instead of RESUME).
 const newSessionCloseCodes = new Set([4003, 4006]);
 
@@ -37,6 +48,7 @@ function identifyData() {
         botUserId: process.env.TWITCH_BOT_USER_ID || undefined,
         subscriptionTypes: process.env.SUBSCRIPTION_TYPES ? process.env.SUBSCRIPTION_TYPES.split(",") : undefined,
         events: process.env.EVENTS ? process.env.EVENTS.split(",") : undefined,
+        shard: process.env.SHARD ? process.env.SHARD.split("/").map(Number) : undefined,
     };
 }
 
@@ -87,7 +99,9 @@ function connect() {
                         sessionId = d.sessionId;
                         accessToken = d.application.accessToken;
                         reconnectAttempts = 0;
-                        console.log(`READY – session ${sessionId}, ${d.authorizedUserIds.length} authorized user(s)`);
+                        // With a shard, authorizedUserIds are only the users of its channels.
+                        console.log(`READY – session ${sessionId}${d.shard ? `, shard ${d.shard[0]}/${d.shard[1]}` : ""}, `
+                            + `${d.authorizedUserIds.length} authorized user(s)`);
                         break;
 
                     case "RESUMED":

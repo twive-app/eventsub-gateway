@@ -98,6 +98,8 @@ Each point links to the details.
   conduit.
 - **Two filters:** `subscriptionTypes` decides what your app subscribes to at all, `events` what reaches one session
   ([subscriptionTypes or events?](docs/GATEWAY.md#subscriptiontypes-or-events)).
+- **Sharding for many channels:** split the channels of one app over several processes with `shard: [id, count]` –
+  every channel always reaches the same process, which one is `user id % count` ([sharding](docs/GATEWAY.md#sharding)).
 - **Nothing gets lost:** events carry gap-free sequence numbers; a dropped connection `RESUME`s within 2 minutes and
   gets every missed event replayed (last 500), even across gateway restarts ([RESUME](docs/GATEWAY.md#resume-op-2)).
 - **Everything for your own Helix calls:** READY hands over a valid app access token, the conduit id and the users who
