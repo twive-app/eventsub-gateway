@@ -231,7 +231,7 @@ export class EventSubUserSubscriptionManager {
     private runForUser(clientId: string, userId: string, kind: string, task: () => Promise<void>): Promise<void> {
         const key: string = `${clientId}:${userId}`;
         const next: Promise<void> = (this.userTasks.get(key) ?? Promise.resolve()).then(
-            (): Promise<void> => this.lockService.run(["apps", clientId, "users", userId], task),
+            (): Promise<void> => this.lockService.run(["app", clientId, "user", userId], task),
         ).catch((error: unknown): void => {
             this.logger.error("EVENTSUB", `Could not process the authorization ${kind}`, {
                 app: clientId,

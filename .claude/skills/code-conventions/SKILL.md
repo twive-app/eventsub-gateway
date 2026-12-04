@@ -235,34 +235,42 @@ per-process caches and counters – a map that decides something for the whole g
 in Redis, a map in memory may only save a Redis call or dedupe a log.
 
 ```
-cluster:instances:index                                 SET     instances that announced themselves InstanceStore
-cluster:instances:<instanceId>:alive                    JSON    sign of life of an instance (TTL) InstanceStore
-cluster:instances:<instanceId>:inbox                    CHANNEL Pub/Sub inbox of an instance      InstanceStore
-cluster:locks:<name…>:lock                              STRING  token of the lock holder (TTL)    LockStore
-twitch:apps:index                                       SET     all client ids                    AppStore
-twitch:apps:<clientId>:app                              JSON    app (conduit, bot, types, flags)  AppStore
-twitch:apps:<clientId>:token                            JSON    app access token (TTL)            AppStore
-twitch:apps:<clientId>:users                            SET     authorized user ids               AppStore
-twitch:apps:<clientId>:public                           HASH    requested public subscriptions    AppStore
-twitch:apps:<clientId>:revocations:<userId>             STRING  when the user revoked (TTL 1 h)   AppStore
-twitch:apps:<clientId>:usage                            JSON    subscription usage (TTL 2 h)      EventSubLimitStore
-twitch:auth:<addressKey>:failures                       STRING  failed authentications (TTL)      AppAuthFailureStore
-twitch:eventsub:messages:<messageId>                    STRING  webhook de-duplication (TTL)      EventSubWebhookStore
-gateway:apps:<clientId>:sessions:index                  SET     session ids of the app            SessionStore
-gateway:apps:<clientId>:sessions:<sessionId>:session    JSON    session                           SessionStore
-gateway:apps:<clientId>:sessions:<sessionId>:seq        STRING  sequence number                   SessionStore
-gateway:apps:<clientId>:sessions:<sessionId>:buffer     LIST    replay buffer                     SessionStore
-gateway:apps:<clientId>:connections:<connectionId>      JSON    identified connection             ConnectionStore
-gateway:pending:<connectionId>                          JSON    before IDENTIFY/RESUME            ConnectionStore
-gateway:limits:addresses:<addressKey>:connections       STRING  connections of an address         ConnectionLimitStore
-gateway:limits:instances:<instanceId>:addresses         HASH    an instance's share of them       ConnectionLimitStore
+meta:protocol                                   STRING  cluster protocol of the data            InstanceStore
+instances                                       SET     instances that announced themselves     InstanceStore
+instance:<instanceId>                           JSON    sign of life of an instance (TTL 15 s)  InstanceStore
+instance:<instanceId>:inbox                     CHANNEL Pub/Sub inbox of an instance            InstanceStore
+instance:<instanceId>:connections               HASH    its share of the address counters       ConnectionLimitStore
+lock:<name…>                                    STRING  token of the lock holder (TTL)          LockStore
+apps                                            SET     all client ids                          AppStore
+app:<clientId>                                  JSON    app (conduit, bot, types, flags)        AppStore
+app:<clientId>:token                            JSON    app access token (TTL)                  AppStore
+app:<clientId>:users                            SET     authorized user ids                     AppStore
+app:<clientId>:revocation:<userId>              STRING  when the user revoked (TTL 1 h)         AppStore
+app:<clientId>:subscriptions                    HASH    requested public subscriptions          AppStore
+app:<clientId>:usage                            JSON    subscription usage (TTL 2 h)            EventSubLimitStore
+app:<clientId>:sessions                         SET     session ids of the app                  SessionStore
+app:<clientId>:session:<sessionId>              JSON    session                                 SessionStore
+app:<clientId>:session:<sessionId>:seq          STRING  sequence number                         SessionStore
+app:<clientId>:session:<sessionId>:buffer       LIST    replay buffer                           SessionStore
+app:<clientId>:connection:<connectionId>        JSON    identified connection                   ConnectionStore
+pending-connection:<connectionId>               JSON    before IDENTIFY/RESUME (TTL)            ConnectionStore
+address:<addressKey>:connections                STRING  connections of an address               ConnectionLimitStore
+address:<addressKey>:auth-failures              STRING  failed authentications (TTL)            AppAuthFailureStore
+eventsub:message:<messageId>                    STRING  webhook de-duplication (TTL 10 min)     EventSubWebhookStore
 ```
 
-- Only `…Store` beans use `RedisClient`, each for its own keys. Keys only from `RedisKeys` (also in Lua: pass them as
-  `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. `cluster:*` belongs to `src/core/` (instances,
-  locks), `twitch:*` to `src/twitch/`, `gateway:*` to `src/gateway/`; no key is the prefix of another (sets end in
-  `…:index`, records in `…:app`, `…:session`); sessions reference their app only by `clientId`. A new key goes into
-  `RedisKeys`, its store and this list.
+- **The schema is ordered by what the data is, not by the code that writes it** – so a developer browsing Redis (e.g.
+  RedisInsight, which shows every `:` part as a folder) finds everything of an app under `app:<clientId>`:
+  - a record is `<entity>:<id>` (singular), what belongs to it `<entity>:<id>:<part>`, a SET that lists records the
+    plural (`apps`, `instances`, `app:<id>:sessions`); parts are lowercase words, several joined with `-`;
+  - an id never contains `:` – `RedisKeys` turns the `:` of IPv6 limit keys into `-`;
+  - Redis is never scanned (`KEYS`/`SCAN` block or walk the whole database): every lookup is by full key, every
+    listing reads its index SET. Key length doesn't matter for speed – Redis finds every key by its hash – so names
+    stay readable words, not abbreviations.
+- Only `…Store` beans use `RedisClient`, each for its own keys (last column). Keys only from `RedisKeys` (also in Lua:
+  pass them as `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. Sessions reference their app only
+  by `clientId`. A new key goes into `RedisKeys`, its store, `test/unit/core/redis/RedisKeys.test.ts`, this list and
+  the table in `docs/CONFIGURATION.md` → Redis.
 - A store never touches another store's keys. An atomic operation across two stores uses the other store's `add…()`
   helper inside one transaction (`ConnectionStore.addPromotion` in `SessionStore`).
 - **Never `MULTI`/`EXEC`** – Bun shares one connection between all callers. `transaction(build)` runs the commands
@@ -290,3 +298,6 @@ gateway:limits:instances:<instanceId>:addresses         HASH    an instance's sh
   a JSON record (a new required field, a renamed one), a Lua script's data, an `@InstanceMessage` type or schema. An
   instance refuses to start next to one with another protocol, so such an update stops every instance first; it is a
   major release and its notes say so. Additions an older instance ignores (an optional field, a new key) keep it.
+  The data keeps the protocol it was written with (`meta:protocol`, written by the first instance on an empty
+  database) and an instance doesn't start on data of another protocol either – a release that raises it brings a
+  migration of the data (or says that the data starts over).

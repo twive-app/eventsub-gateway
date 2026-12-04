@@ -51,7 +51,7 @@ export class AppCleanupService {
         const {inactiveAppDays, appRetentionDays}: ConfigValues["gateway"] = this.configManager.get().gateway;
         if (inactiveAppDays === 0 && appRetentionDays === 0) return;
 
-        await this.lockService.tryRun(["jobs", "cleanup"], async (): Promise<void> => {
+        await this.lockService.tryRun(["job", "cleanup"], async (): Promise<void> => {
             for (const clientId of await this.appStore.getClientIds()) {
                 try {
                     await this.checkApp(clientId, inactiveAppDays, appRetentionDays);

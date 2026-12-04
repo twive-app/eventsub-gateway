@@ -13,6 +13,14 @@ export interface InstanceAlive {
     protocol: number;
 }
 
+// Writes the cluster protocol of the data unless there is one, and returns the one that is stored.
+const claimProtocolScript: string = `
+local stored = redis.call("GET", KEYS[1])
+if stored then return stored end
+redis.call("SET", KEYS[1], ARGV[1])
+return ARGV[1]
+`;
+
 // Only the protocol is read back – a sign of life without one comes from an incompatible version.
 const aliveProtocolSchema = z.object({
     protocol: z.number().int(),
@@ -30,14 +38,24 @@ export class InstanceStore {
     @Autowired()
     private redisPubSubClient!: RedisPubSubClient;
 
+    /**
+     * The cluster protocol the data in this database was written with – the first instance on an empty database
+     * writes its own.
+     */
+    public async claimProtocol(protocol: number): Promise<number> {
+        return Number(await this.redisClient.evalScript(claimProtocolScript, [RedisKeys.meta.protocol()], [
+            String(protocol),
+        ]));
+    }
+
     /** Sends a message to the inbox of an instance; false if nobody listens there (the instance is gone). */
     public async publish(instanceId: string, message: string): Promise<boolean> {
-        return await this.redisClient.publish(RedisKeys.cluster.instanceInbox(instanceId), message) > 0;
+        return await this.redisClient.publish(RedisKeys.instances.inbox(instanceId), message) > 0;
     }
 
     /** Listens to the inbox of an instance. */
     public async subscribe(instanceId: string, listener: RedisMessageListener): Promise<void> {
-        await this.redisPubSubClient.subscribe(RedisKeys.cluster.instanceInbox(instanceId), listener);
+        await this.redisPubSubClient.subscribe(RedisKeys.instances.inbox(instanceId), listener);
     }
 
     /**
@@ -46,13 +64,13 @@ export class InstanceStore {
      */
     public async markAlive(alive: InstanceAlive, ttlMs: number): Promise<void> {
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
-            multi.set(RedisKeys.cluster.instanceAlive(alive.instanceId), JSON.stringify(alive), {
+            multi.set(RedisKeys.instances.alive(alive.instanceId), JSON.stringify(alive), {
                 expiration: {
                     type: "PX",
                     value: ttlMs,
                 },
             });
-            multi.sAdd(RedisKeys.cluster.instancesIndex(), alive.instanceId);
+            multi.sAdd(RedisKeys.instances.index(), alive.instanceId);
         });
     }
 
@@ -62,13 +80,13 @@ export class InstanceStore {
      */
     public async remove(instanceId: string): Promise<void> {
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
-            multi.del(RedisKeys.cluster.instanceAlive(instanceId));
+            multi.del(RedisKeys.instances.alive(instanceId));
         });
     }
 
     /** Instances in the index without a sign of life. */
     public async getGone(): Promise<string[]> {
-        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.cluster.instancesIndex());
+        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.instances.index());
         const alive: Set<string> = await this.getAlive(instanceIds);
         return instanceIds.filter((instanceId: string): boolean => !alive.has(instanceId));
     }
@@ -78,9 +96,9 @@ export class InstanceStore {
      * none (written by an incompatible version).
      */
     public async getRunningProtocols(): Promise<Map<string, number | null>> {
-        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.cluster.instancesIndex());
+        const instanceIds: string[] = await this.redisClient.getSetMembers(RedisKeys.instances.index());
         const values: unknown[] = await this.redisClient.mGet(
-            instanceIds.map((instanceId: string): string => RedisKeys.cluster.instanceAlive(instanceId)),
+            instanceIds.map((instanceId: string): string => RedisKeys.instances.alive(instanceId)),
             z.unknown(),
         );
 
@@ -97,7 +115,7 @@ export class InstanceStore {
 
     /** Takes gone instances out of the index once their leftovers are cleaned up. */
     public async forget(instanceIds: string[]): Promise<void> {
-        await this.redisClient.removeFromSet(RedisKeys.cluster.instancesIndex(), ...instanceIds);
+        await this.redisClient.removeFromSet(RedisKeys.instances.index(), ...instanceIds);
     }
 
     /** The instances among `instanceIds` whose sign of life still exists, in one round trip. */
@@ -105,7 +123,7 @@ export class InstanceStore {
         if (instanceIds.length === 0) return new Set<string>();
 
         const replies: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
-            for (const instanceId of instanceIds) multi.exists(RedisKeys.cluster.instanceAlive(instanceId));
+            for (const instanceId of instanceIds) multi.exists(RedisKeys.instances.alive(instanceId));
         });
         return new Set<string>(instanceIds.filter((_instanceId: string, index: number): boolean =>
             Number(replies[index]) > 0,

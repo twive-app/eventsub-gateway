@@ -125,7 +125,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
         await Bun.sleep(10);
 
         // The setup still runs when the identify timeout is over.
-        await redis.raw.send("PEXPIRE", [RedisKeys.gateway.pendingConnection("c1"), "1"]);
+        await redis.raw.send("PEXPIRE", [RedisKeys.pendingConnection("c1"), "1"]);
         await Bun.sleep(5);
         await registry.checkTimeouts();
         expect(socket.closed).toBeNull();
@@ -137,7 +137,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
 
     test("a connection that never sent IDENTIFY is still closed after the timeout", async (): Promise<void> => {
         const {socket}: {socket: WebSocketMockup} = await connect("c1");
-        await redis.raw.send("PEXPIRE", [RedisKeys.gateway.pendingConnection("c1"), "1"]);
+        await redis.raw.send("PEXPIRE", [RedisKeys.pendingConnection("c1"), "1"]);
         await Bun.sleep(5);
 
         await registry.checkTimeouts();

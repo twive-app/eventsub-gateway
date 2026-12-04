@@ -63,7 +63,7 @@ export class EventSubReconcileService {
             try {
                 // The token of this run – `next` changes when another one is queued meanwhile.
                 const token: string = next;
-                await this.lockService.run(["apps", clientId, "reconcile"], (): Promise<void> =>
+                await this.lockService.run(["app", clientId, "reconcile"], (): Promise<void> =>
                     this.reconcileOnce(clientId, token),
                 );
             } catch (error) {

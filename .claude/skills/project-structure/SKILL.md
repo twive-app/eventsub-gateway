@@ -89,9 +89,9 @@ src/
 │   ├── instance/InstanceManager.ts          the id of this process, its sign of life (renewed every 5 s, removed
 │   │                                        on shutdown), which instances are alive, its inbox: send() and the
 │   │                                        routing to the @InstanceMessage methods
-│   ├── instance/InstanceStore.ts            cluster:instances:index and …:<id>:alive, the Pub/Sub channel …:inbox
+│   ├── instance/InstanceStore.ts            instances, instance:<id>, the Pub/Sub channel …:inbox, meta:protocol
 │   ├── lock/LockService.ts                  locks across instances: tryRun (skip when taken), run (wait), extension
-│   ├── lock/LockStore.ts                    cluster:locks:* – SET NX PX with a token, extend and free only by it
+│   ├── lock/LockStore.ts                    lock:* – SET NX PX with a token, extend and free only by it
 │   ├── logging/Logger.ts                    pretty or JSON lines, modules, throttling, escaping
 │   ├── metrics/MetricsRegistry.ts           counters in memory, Prometheus text format
 │   ├── process/ProcessManager.ts            signal and error handlers, one graceful shutdown, exit code
@@ -102,10 +102,10 @@ src/
 │   └── redis/RedisPubSubClient.ts           the second connection, for Pub/Sub: subscribe, reconnect, resubscribe
 ├── twitch/                                  everything that talks to Twitch
 │   ├── TwitchClient.ts                      every Helix/OAuth call, waits for Twitch's request budget on 429
-│   ├── app/AppStore.ts                      twitch:apps:* – records, tokens, users, public subscriptions (+ App)
+│   ├── app/AppStore.ts                      apps, app:<id> – records, tokens, users, public subscriptions (+ App)
 │   ├── app/AppAuthenticator.ts              client id + secret → app access token (cached, hashed secret)
 │   ├── app/AppAuthFailureLimiter.ts         blocks an address after too many wrong credentials (on every instance)
-│   ├── app/AppAuthFailureStore.ts           twitch:auth:<address>:failures
+│   ├── app/AppAuthFailureStore.ts           address:<key>:auth-failures
 │   ├── app/AppSetupService.ts               app setup on IDENTIFY and for repairs, one at a time per app
 │   ├── app/AppBotUserService.ts             botUserId of IDENTIFY: verify, store, warn when it flaps
 │   ├── app/AppConduitCheckService.ts        every 5 min: disabled shard, deleted conduit, revoked authorization subs
@@ -113,7 +113,7 @@ src/
 │   ├── app/AppCleanupService.ts             inactive apps: conduit deleted, later the whole app
 │   └── eventsub/
 │       ├── EventSubWebhookController.ts     POST /twitch/webhook/callback: signature, age, de-duplication, challenge
-│       ├── EventSubWebhookStore.ts          twitch:eventsub:messages:<id>
+│       ├── EventSubWebhookStore.ts          eventsub:message:<id>
 │       ├── EventSubMessageHandler.ts        notifications → sessions; grants, revokes, revocations → managers
 │       ├── EventSubConduitManager.ts        one conduit per app: create, reuse, shard → webhook, orphans
 │       ├── EventSubSubscriptionManager.ts   create, delete and list subscriptions, SUBSCRIPTION_FAILED
@@ -126,7 +126,7 @@ src/
 │       ├── EventSubScopeRules.ts            alwaysSubscribed, scopeRules, publicSubscriptionRules
 │       ├── EventSubSubscriptionHelper.ts    subscriptionKey, condition user, conduit transport, isWantedType
 │       ├── EventSubLimitService.ts          Twitch's subscription limit (max_total_cost) per app: logs, /health
-│       └── EventSubLimitStore.ts            twitch:apps:<id>:usage
+│       └── EventSubLimitStore.ts            app:<id>:usage
 ├── gateway/                                 the WebSocket gateway
 │   ├── GatewayProtocol.ts                   public API: opcodes, close codes, events, payloads, schemas
 │   ├── GatewayBeanDecorators.ts             @OpCode and the routing of client payloads
@@ -136,8 +136,8 @@ src/
 │   ├── connection/ConnectionAuthService.ts  what IDENTIFY and RESUME share: claim, auth failures, errors, metric
 │   ├── connection/ConnectionLimitManager.ts connections per instance and per address (on every instance), the
 │   │                                        connections of gone instances
-│   ├── connection/ConnectionLimitStore.ts   gateway:limits:* – connections per address, each instance's share
-│   ├── connection/ConnectionStore.ts        gateway:pending, gateway:apps:<id>:connections, heartbeat script
+│   ├── connection/ConnectionLimitStore.ts   address:<key>:connections, instance:<id>:connections
+│   ├── connection/ConnectionStore.ts        pending-connection:<id>, app:<id>:connection:<id>, heartbeat
 │   ├── session/SessionStore.ts              sessions, sequence, replay buffer, index; detach on startup
 │   ├── session/SessionStoreScripts.ts       Lua: dispatch, detach, destroyOwned
 │   └── session/SessionDispatcher.ts         an event to every session – exactly once, in order per socket

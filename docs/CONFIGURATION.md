@@ -113,21 +113,53 @@ Explained in [monitoring](SETUP.md#10-monitoring).
 
 ## Redis
 
-The gateway uses Redis as the datastore – applications, app access tokens, authorized users, requested public
-subscriptions, each application's subscription usage at Twitch (`twitch:apps:<clientId>:usage`, expires after 2 hours
-without a check), gateway sessions and connections.
+The gateway uses Redis as its only datastore – applications with their tokens, users, public subscriptions and
+subscription usage at Twitch, sessions and connections, the running instances and their locks.
 
 - Use Redis ≥ 7.2 **with persistence** (AOF: `appendonly yes`, `appendfsync everysec`). Without it a Redis restart
   forgets every application: each app gets a new conduit on its next IDENTIFY, and the gateway takes the users and
   public subscriptions over from the old one before deleting it. The Redis in `compose.yml` has AOF enabled.
-- Keys live in the three folders `cluster:…`, `twitch:…` and `gateway:…`. If the Redis is shared, give the gateway its
-  own database number (`REDIS_DB`) or a `REDIS_KEY_PREFIX` – with `twive` the keys become `twive:cluster:…`,
-  `twive:twitch:…` and `twive:gateway:…`. Changing the prefix (or the database) later starts from an empty state: the
-  old keys stay where they are.
+- If the Redis is shared, give the gateway its own database number (`REDIS_DB`) or a `REDIS_KEY_PREFIX` – with
+  `twive` every key below starts with `twive:` (`twive:app:<clientId>` and so on). Changing the prefix (or the
+  database) later starts from an empty state: the old keys stay where they are.
 - Any number of gateway instances may share one Redis database – they are one gateway: the same `REDIS_*` and
   `REDIS_KEY_PREFIX`, the same `TWITCH_WEBHOOK_SECRET` and `TWITCH_WEBHOOK_CALLBACK_URL`. See
   [Several instances](SETUP.md#several-instances). The instances talk to each other over Redis Pub/Sub, which ignores
   the database number; every instance has its own channel, so several gateways on one Redis stay apart.
 - Every instance opens two connections: one for commands and Lua scripts, one for Pub/Sub. A Redis user with ACLs
-  needs the Pub/Sub commands (`+@pubsub`) and the channels `&cluster:*` (with a key prefix `&<prefix>:cluster:*`) next
-  to its keys.
+  needs the Pub/Sub commands (`+@pubsub`) and the channels `&instance:*` (with a key prefix `&<prefix>:instance:*`)
+  next to its keys.
+
+### Keys
+
+Every key is `<entity>:<id>` for a record and `<entity>:<id>:<part>` for what belongs to it – in a Redis browser
+(e.g. RedisInsight) every `:` part is a folder, so everything of an application is under `app:<clientId>`. The plural
+keys (`apps`, `instances`, `app:<clientId>:sessions`) are SETs that list the records; the gateway never scans Redis.
+JSON values are readable as they are.
+
+| Key                                         | Type    | TTL                     | Holds                                                                  |
+|---------------------------------------------|---------|-------------------------|------------------------------------------------------------------------|
+| `meta:protocol`                             | string  | –                       | Cluster protocol the data was written with – another one doesn't start |
+| `instances`                                 | set     | –                       | Instance ids that announced themselves (gone ones until cleaned up)    |
+| `instance:<instanceId>`                     | JSON    | 15 s, renewed           | Sign of life of a running instance (start time, cluster protocol)      |
+| `instance:<instanceId>:connections`         | hash    | –                       | The instance's share of the connections per address                    |
+| `instance:<instanceId>:inbox`               | channel | –                       | Pub/Sub channel of the instance – not a key, nothing is stored         |
+| `lock:<name>`                               | string  | 30 s, renewed           | Holder of a lock, e.g. `lock:app:<clientId>:setup`, `lock:job:cleanup` |
+| `apps`                                      | set     | –                       | Client ids of all applications                                         |
+| `app:<clientId>`                            | JSON    | –                       | Application: bot user, subscription types, conduit, flags              |
+| `app:<clientId>:token`                      | JSON    | token lifetime          | App access token and a hash of the client secret                       |
+| `app:<clientId>:users`                      | set     | –                       | Users who authorized the application                                   |
+| `app:<clientId>:revocation:<userId>`        | string  | 1 h                     | When a user revoked the application                                    |
+| `app:<clientId>:subscriptions`              | hash    | –                       | Public subscriptions the application requested                         |
+| `app:<clientId>:usage`                      | JSON    | 2 h, renewed hourly     | Subscription usage at Twitch and its limit level                       |
+| `app:<clientId>:sessions`                   | set     | –                       | Session ids of the application                                         |
+| `app:<clientId>:session:<sessionId>`        | JSON    | resume timeout, renewed | Session: events, connection, instance                                  |
+| `app:<clientId>:session:<sessionId>:seq`    | string  | resume timeout, renewed | Last sequence number of the session                                    |
+| `app:<clientId>:session:<sessionId>:buffer` | list    | resume timeout, renewed | Replay buffer of the session                                           |
+| `app:<clientId>:connection:<connectionId>`  | JSON    | 2 heartbeats, renewed   | Identified connection, last heartbeat                                  |
+| `pending-connection:<connectionId>`         | JSON    | identify timeout        | Connection before IDENTIFY or RESUME                                   |
+| `address:<address>:connections`             | string  | –                       | Open connections of a client address on every instance together        |
+| `address:<address>:auth-failures`           | string  | the window              | Failed IDENTIFY/RESUME of a client address                             |
+| `eventsub:message:<messageId>`              | string  | 10 min                  | Webhook message already delivered – a retry of it is dropped           |
+
+`<address>` is an IPv4 address or an IPv6 prefix with `-` instead of `:` (`2001-db8-1-2--/64`), so it stays one part.

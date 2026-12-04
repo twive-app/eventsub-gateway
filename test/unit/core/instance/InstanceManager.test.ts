@@ -29,6 +29,7 @@ describe("InstanceManager", (): void => {
     let gone: string[];
     let forgotten: string[];
     let running: Map<string, number | null>;
+    let dataProtocol: number | null;
     let shutdowns: {reason: string; exitCode: number}[];
 
     beforeEach((): void => {
@@ -40,6 +41,7 @@ describe("InstanceManager", (): void => {
         gone = [];
         forgotten = [];
         running = new Map<string, number | null>();
+        dataProtocol = null;
         shutdowns = [];
         published = [];
         inbox = null;
@@ -55,6 +57,11 @@ describe("InstanceManager", (): void => {
             },
         });
         provideBean("instanceStore", {
+            claimProtocol: async (protocol: number): Promise<number> => {
+                if (redisDown) throw new Error("Redis is not connected");
+                dataProtocol ??= protocol;
+                return dataProtocol;
+            },
             getRunningProtocols: async (): Promise<Map<string, number | null>> => {
                 if (redisDown) throw new Error("Redis is not connected");
                 return running;
@@ -221,5 +228,34 @@ describe("InstanceManager", (): void => {
         expect(inbox).toBeNull();
         expect(logger.messages("error")).toEqual(["Another gateway version runs on this Redis database, stop it first"]);
         expect(logger.entries.find((entry: LogEntry): boolean => entry.level === "error")?.fields?.instances).toEqual([`other ${label}`]);
+    });
+
+    test("the first instance writes its protocol to the data; data of the same protocol is fine", async (): Promise<void> => {
+        await new InstanceManager().register();
+        expect(dataProtocol).toBe(clusterProtocol);
+
+        await new InstanceManager().register();
+        expect(shutdowns).toEqual([]);
+        expect(marked).toHaveLength(2);
+    });
+
+    test("on data of another protocol the gateway stops before it registers", async (): Promise<void> => {
+        dataProtocol = clusterProtocol + 1;
+
+        await new InstanceManager().register();
+
+        expect(shutdowns).toEqual([{reason: "incompatible data", exitCode: 1}]);
+        expect(marked).toEqual([]);
+        expect(inbox).toBeNull();
+        expect(logger.messages("error")).toEqual(["The data in this Redis database is from another gateway version"]);
+    });
+
+    test("if Redis can't tell the protocol of the data, it only warns and registers", async (): Promise<void> => {
+        redisDown = true;
+
+        await new InstanceManager().register().catch((): void => undefined);
+
+        expect(shutdowns).toEqual([]);
+        expect(logger.messages("warn")).toContain("Could not check the version of the data");
     });
 });

@@ -102,7 +102,7 @@ export class ConnectionStore {
     public async claimPending(connectionId: string): Promise<ClaimResult> {
         let busy: boolean = false;
         const pending: PendingConnection | null = await this.redisClient.updateJson(
-            RedisKeys.gateway.pendingConnection(connectionId),
+            RedisKeys.pendingConnection(connectionId),
             pendingConnectionSchema,
             (current: PendingConnection): PendingConnection => {
                 busy = current.authenticating;
@@ -152,8 +152,8 @@ export class ConnectionStore {
             instanceId: this.instanceManager.instanceId,
         };
 
-        multi.del(RedisKeys.gateway.pendingConnection(pending.connectionId));
-        multi.set(RedisKeys.gateway.connection(clientId, pending.connectionId), JSON.stringify(connection), {
+        multi.del(RedisKeys.pendingConnection(pending.connectionId));
+        multi.set(RedisKeys.apps.connection(clientId, pending.connectionId), JSON.stringify(connection), {
             expiration: {
                 type: "PX",
                 value: this.connectionTtlMs(),
@@ -163,7 +163,7 @@ export class ConnectionStore {
 
     /** Adds the switch back identified → pending to a transaction (RESUME failed after attaching). */
     public addDemotion(multi: RedisClientTransaction, pending: PendingConnection, clientId: string): void {
-        multi.del(RedisKeys.gateway.connection(clientId, pending.connectionId));
+        multi.del(RedisKeys.apps.connection(clientId, pending.connectionId));
         this.addPending(multi, {
             ...pending,
             authenticating: false,
@@ -178,10 +178,10 @@ export class ConnectionStore {
         const sequence: unknown = await this.redisClient.evalScript(
             heartbeatScript,
             [
-                RedisKeys.gateway.connection(clientId, connectionId),
-                RedisKeys.gateway.session(clientId, sessionId),
-                RedisKeys.gateway.sessionSeq(clientId, sessionId),
-                RedisKeys.gateway.sessionBuffer(clientId, sessionId),
+                RedisKeys.apps.connection(clientId, connectionId),
+                RedisKeys.apps.session(clientId, sessionId),
+                RedisKeys.apps.sessionSeq(clientId, sessionId),
+                RedisKeys.apps.sessionBuffer(clientId, sessionId),
             ],
             [
                 String(Date.now()),
@@ -198,8 +198,8 @@ export class ConnectionStore {
 
         const replies: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
             for (const ref of refs) {
-                if (ref.clientId) multi.get(RedisKeys.gateway.connection(ref.clientId, ref.connectionId));
-                else multi.exists(RedisKeys.gateway.pendingConnection(ref.connectionId));
+                if (ref.clientId) multi.get(RedisKeys.apps.connection(ref.clientId, ref.connectionId));
+                else multi.exists(RedisKeys.pendingConnection(ref.connectionId));
             }
         });
 
@@ -224,8 +224,8 @@ export class ConnectionStore {
 
         const replies: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
             for (const connectionId of connectionIds) {
-                multi.get(RedisKeys.gateway.connection(clientId, connectionId));
-                multi.get(RedisKeys.gateway.pendingConnection(connectionId));
+                multi.get(RedisKeys.apps.connection(clientId, connectionId));
+                multi.get(RedisKeys.pendingConnection(connectionId));
             }
         });
 
@@ -250,8 +250,8 @@ export class ConnectionStore {
 
     /** Adds the deletion of every key of a connection to a transaction. */
     private addRemoval(multi: RedisClientTransaction, ref: ConnectionRef): void {
-        multi.del(RedisKeys.gateway.pendingConnection(ref.connectionId));
-        if (ref.clientId) multi.del(RedisKeys.gateway.connection(ref.clientId, ref.connectionId));
+        multi.del(RedisKeys.pendingConnection(ref.connectionId));
+        if (ref.clientId) multi.del(RedisKeys.apps.connection(ref.clientId, ref.connectionId));
     }
 
     /** TTL of an identified connection – two heartbeat intervals. */
@@ -261,7 +261,7 @@ export class ConnectionStore {
 
     /** Adds the pending entry with the identify timeout as TTL to a transaction. */
     private addPending(multi: RedisClientTransaction, pending: PendingConnection): void {
-        multi.set(RedisKeys.gateway.pendingConnection(pending.connectionId), JSON.stringify(pending), {
+        multi.set(RedisKeys.pendingConnection(pending.connectionId), JSON.stringify(pending), {
             expiration: {
                 type: "PX",
                 value: this.configManager.get().gateway.identifyTimeout,

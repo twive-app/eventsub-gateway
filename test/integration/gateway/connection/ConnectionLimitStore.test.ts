@@ -11,7 +11,7 @@ describe.skipIf(!TestRedis.available)("ConnectionLimitStore against Redis", (): 
 
     /** Connections of the address on every instance together, as stored. */
     async function count(): Promise<number> {
-        return Number(await redis.raw.get(RedisKeys.gateway.addressConnections(address)) ?? 0);
+        return Number(await redis.raw.get(RedisKeys.addresses.connections(address)) ?? 0);
     }
 
     beforeAll(async (): Promise<void> => {
@@ -47,7 +47,7 @@ describe.skipIf(!TestRedis.available)("ConnectionLimitStore against Redis", (): 
         await limits.release("a", address);
         await limits.release("a", address);
         expect(await count()).toBe(0);
-        expect(await redis.exists(RedisKeys.gateway.addressConnections(address))).toBe(false);
+        expect(await redis.exists(RedisKeys.addresses.connections(address))).toBe(false);
     });
 
     test("releasing a gone instance undoes exactly its share", async (): Promise<void> => {
@@ -59,8 +59,8 @@ describe.skipIf(!TestRedis.available)("ConnectionLimitStore against Redis", (): 
         expect(await limits.releaseInstance("crashed")).toBe(2);
 
         expect(await count()).toBe(1);
-        expect(await redis.exists(RedisKeys.gateway.addressConnections("203.0.113.6"))).toBe(false);
-        expect(await redis.exists(RedisKeys.gateway.instanceAddressConnections("crashed"))).toBe(false);
+        expect(await redis.exists(RedisKeys.addresses.connections("203.0.113.6"))).toBe(false);
+        expect(await redis.exists(RedisKeys.instances.connections("crashed"))).toBe(false);
         // A late release of the gone instance changes nothing anymore.
         await limits.release("crashed", address);
         expect(await count()).toBe(1);

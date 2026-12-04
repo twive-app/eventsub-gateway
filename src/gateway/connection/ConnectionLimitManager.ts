@@ -130,7 +130,7 @@ export class ConnectionLimitManager {
     @Cron("*/15 * * * * *")
     public async releaseGoneInstances(): Promise<void> {
         try {
-            await this.lockService.tryRun(["jobs", "connection-limits"], async (): Promise<void> => {
+            await this.lockService.tryRun(["job", "connection-limits"], async (): Promise<void> => {
                 const gone: string[] = await this.instanceManager.goneInstances();
                 for (const instanceId of gone) {
                     const addresses: number = await this.connectionLimitStore.releaseInstance(instanceId);

@@ -18,7 +18,7 @@ description: How the EventSub Gateway talks to Twitch – twitch-dev-types, app 
 
 ```
 GatewayHandler.identify
- ├─ AppAuthenticator.getCredentials()        client_credentials token, cached in twitch:apps:<id>:token with a hash
+ ├─ AppAuthenticator.getCredentials()        client_credentials token, cached in app:<id>:token with a hash
  │                                            of the secret; renewed when < 1 day left; Twitch down → cached token
  ├─ AppBotUserService.updateBotUser()         missing = keep, null = remove, changed → GET /users (unknown → 4004);
  │                                            warns when it flaps between clients
@@ -88,10 +88,10 @@ query parameter says which app a message belongs to.
   sessions as `SUBSCRIPTION_FAILED` (Twitch's message, never our request).
 - One user's work runs strictly in order (`runForUser`: a queue per process, the lock `apps:<id>:users:<user>` across
   instances): grant, revoke, resync, restore. A revoke is remembered for an hour in
-  `twitch:apps:<id>:revocations:<user>` – a restore on any instance that read the scopes before skips the user.
+  `app:<id>:revocation:<user>` – a restore on any instance that read the scopes before skips the user.
 - `EventSubLimitService` tracks Twitch's `max_total_cost` per app for logs and `/health`: every create or list
   response and the hourly check at :30 (one instance – `lockService.tryRun`) write the usage and its level to
-  `twitch:apps:<id>:usage` (`EventSubLimitStore`, TTL 2 h). The write returns the previous value (`SET … GET`), so only
+  `app:<id>:usage` (`EventSubLimitStore`, TTL 2 h). The write returns the previous value (`SET … GET`), so only
   the instance that changes the level logs it; `/health` counts the apps near the limit from Redis on every instance.
 
 ### Adding a subscription type or scope
@@ -112,7 +112,7 @@ query parameter says which app a message belongs to.
 `EventSubPublicSubscriptionManager`:
 
 - `POST`/`DELETE`: types that need no authorization (`publicSubscriptionRules`, e.g. `stream.online` for any channel)
-  cost 1 each, are remembered in `twitch:apps:<id>:public` and restored on every new conduit. A `DELETE` keeps a
+  cost 1 each, are remembered in `app:<id>:subscriptions` and restored on every new conduit. A `DELETE` keeps a
   subscription the gateway needs for an authorized user anyway.
 - `GET`: filters `user_id`, `type` and `status`, each with up to 10 values (repeated or comma separated; or within a
   filter, and between filters). Twitch takes one value of one filter per request, so the gateway sends one request per

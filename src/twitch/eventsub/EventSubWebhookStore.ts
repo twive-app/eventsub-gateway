@@ -10,6 +10,6 @@ export class EventSubWebhookStore {
 
     /** Marks a message id as delivered; false if it was delivered before. */
     public async markFirstDelivery(messageId: string, ttlSeconds: number): Promise<boolean> {
-        return await this.redisClient.setIfNotExists(RedisKeys.twitch.eventSubMessage(messageId), 1, ttlSeconds);
+        return await this.redisClient.setIfNotExists(RedisKeys.eventsub.message(messageId), 1, ttlSeconds);
     }
 }

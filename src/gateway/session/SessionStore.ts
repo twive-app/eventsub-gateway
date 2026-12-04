@@ -123,7 +123,7 @@ export class SessionStore {
     @Cron("*/15 * * * * *")
     public async detachDeadInstances(): Promise<void> {
         try {
-            await this.lockService.tryRun(["jobs", "session-detach"], (): Promise<void> =>
+            await this.lockService.tryRun(["job", "session-detach"], (): Promise<void> =>
                 this.detachOrphanedSessions(), detachLockHoldMs,
             );
         } catch (error) {
@@ -144,7 +144,7 @@ export class SessionStore {
         before: number,
     ): Promise<GatewayPayload[]> {
         const [raw]: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
-            multi.lRange(RedisKeys.gateway.sessionBuffer(clientId, sessionId), 0, -1);
+            multi.lRange(RedisKeys.apps.sessionBuffer(clientId, sessionId), 0, -1);
         });
         return this.parseBuffer(raw).filter((payload: GatewayPayload): boolean =>
             (payload.s ?? 0) > after && (payload.s ?? 0) < before,
@@ -169,19 +169,19 @@ export class SessionStore {
         const ttl: number = this.attachedTtlMs();
 
         await this.redisClient.transaction((multi: RedisClientTransaction): void => {
-            multi.set(RedisKeys.gateway.session(clientId, session.sessionId), JSON.stringify(session), {
+            multi.set(RedisKeys.apps.session(clientId, session.sessionId), JSON.stringify(session), {
                 expiration: {
                     type: "PX",
                     value: ttl,
                 },
             });
-            multi.set(RedisKeys.gateway.sessionSeq(clientId, session.sessionId), "0", {
+            multi.set(RedisKeys.apps.sessionSeq(clientId, session.sessionId), "0", {
                 expiration: {
                     type: "PX",
                     value: ttl,
                 },
             });
-            multi.sAdd(RedisKeys.gateway.sessionsIndex(clientId), session.sessionId);
+            multi.sAdd(RedisKeys.apps.sessions(clientId), session.sessionId);
             this.connectionStore.addPromotion(multi, pending, clientId, session.sessionId);
         });
 
@@ -190,7 +190,7 @@ export class SessionStore {
 
     /** Last sequence number of a session, or null if it doesn't exist. */
     public async getSequence(clientId: string, sessionId: string): Promise<number | null> {
-        return await this.redisClient.get(RedisKeys.gateway.sessionSeq(clientId, sessionId), sequenceSchema);
+        return await this.redisClient.get(RedisKeys.apps.sessionSeq(clientId, sessionId), sequenceSchema);
     }
 
     /** Attaches a session to a resuming connection and returns its replay buffer. */
@@ -202,7 +202,7 @@ export class SessionStore {
         let previousConnectionId: string | null = null;
         let previousInstanceId: string | null = null;
         const attached: GatewaySessionData | null = await this.redisClient.updateJson(
-            RedisKeys.gateway.session(clientId, sessionId),
+            RedisKeys.apps.session(clientId, sessionId),
             gatewaySessionSchema,
             (session: GatewaySessionData): GatewaySessionData => {
                 previousConnectionId = session.connectionId;
@@ -219,7 +219,7 @@ export class SessionStore {
         // Back to the TTL of an attached session.
         const ttl: number = this.attachedTtlMs();
         const replies: unknown[] = await this.redisClient.transaction((multi: RedisClientTransaction): void => {
-            multi.lRange(RedisKeys.gateway.sessionBuffer(clientId, sessionId), 0, -1);
+            multi.lRange(RedisKeys.apps.sessionBuffer(clientId, sessionId), 0, -1);
             for (const key of this.sessionKeys(clientId, sessionId)) multi.pExpire(key, ttl);
             this.connectionStore.addPromotion(multi, pending, clientId, sessionId);
         });
@@ -275,7 +275,7 @@ export class SessionStore {
     public async destroyOwned(clientId: string, sessionId: string, connectionId: string): Promise<void> {
         await this.redisClient.evalScript(
             SessionStoreScripts.destroyOwned,
-            [...this.sessionKeys(clientId, sessionId), RedisKeys.gateway.sessionsIndex(clientId)],
+            [...this.sessionKeys(clientId, sessionId), RedisKeys.apps.sessions(clientId)],
             [connectionId, sessionId],
         );
     }
@@ -297,7 +297,7 @@ export class SessionStore {
 
         // READY and RESUMED have no sequence number and are never buffered.
         const sequenced: boolean = !GatewayProtocol.lifecycleEvents.has(eventName);
-        const keys: string[] = [RedisKeys.gateway.sessionsIndex(clientId)];
+        const keys: string[] = [RedisKeys.apps.sessions(clientId)];
         for (const sessionId of sessionIds) keys.push(...this.sessionKeys(clientId, sessionId));
 
         const reply: unknown = await this.redisClient.evalScript(SessionStoreScripts.dispatch, keys, [
@@ -338,7 +338,7 @@ export class SessionStore {
     /** Number of sessions and of applications with at least one session. */
     public async getStats(clientIds: string[]): Promise<GatewayStats> {
         const counts: unknown[] = await this.redisClient.pipeline((multi: RedisClientTransaction): void => {
-            for (const clientId of clientIds) multi.sCard(RedisKeys.gateway.sessionsIndex(clientId));
+            for (const clientId of clientIds) multi.sCard(RedisKeys.apps.sessions(clientId));
         });
 
         const sessionCounts: number[] = counts.map((count: unknown): number => Number(count));
@@ -350,20 +350,20 @@ export class SessionStore {
 
     /** Ids in the session index of an app. */
     private async getSessionIds(clientId: string): Promise<string[]> {
-        return await this.redisClient.getSetMembers(RedisKeys.gateway.sessionsIndex(clientId));
+        return await this.redisClient.getSetMembers(RedisKeys.apps.sessions(clientId));
     }
 
     /** Several sessions in one round trip; missing ones are null. */
     private async getSessions(clientId: string, sessionIds: string[]): Promise<(GatewaySessionData | null)[]> {
         return await this.redisClient.mGet(sessionIds.map((sessionId: string): string =>
-            RedisKeys.gateway.session(clientId, sessionId)),
+            RedisKeys.apps.session(clientId, sessionId)),
             gatewaySessionSchema,
         );
     }
 
     /** Removes ids from the session index of an app. */
     private async removeFromIndex(clientId: string, ...sessionIds: string[]): Promise<void> {
-        await this.redisClient.removeFromSet(RedisKeys.gateway.sessionsIndex(clientId), ...sessionIds);
+        await this.redisClient.removeFromSet(RedisKeys.apps.sessions(clientId), ...sessionIds);
     }
 
     /** Attached TTL with the current configuration. */
@@ -428,15 +428,15 @@ export class SessionStore {
     /** Adds the deletion of a session and its index entry to a transaction. */
     private addDestroy(multi: RedisClientTransaction, clientId: string, sessionId: string): void {
         multi.del(this.sessionKeys(clientId, sessionId));
-        multi.sRem(RedisKeys.gateway.sessionsIndex(clientId), sessionId);
+        multi.sRem(RedisKeys.apps.sessions(clientId), sessionId);
     }
 
     /** The three keys of a session: record, sequence number, replay buffer. */
     private sessionKeys(clientId: string, sessionId: string): string[] {
         return [
-            RedisKeys.gateway.session(clientId, sessionId),
-            RedisKeys.gateway.sessionSeq(clientId, sessionId),
-            RedisKeys.gateway.sessionBuffer(clientId, sessionId),
+            RedisKeys.apps.session(clientId, sessionId),
+            RedisKeys.apps.sessionSeq(clientId, sessionId),
+            RedisKeys.apps.sessionBuffer(clientId, sessionId),
         ];
     }
 }

@@ -31,8 +31,8 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
         await instances.markAlive({instanceId: "i1", startedAt: 1, protocol: 1}, 1000);
         await instances.markAlive({instanceId: "i1", startedAt: 1, protocol: 1}, 15000);
 
-        expect(await redis.json(RedisKeys.cluster.instanceAlive("i1"))).toEqual({instanceId: "i1", startedAt: 1, protocol: 1});
-        expect(await redis.ttl(RedisKeys.cluster.instanceAlive("i1"))).toBeGreaterThan(14000);
+        expect(await redis.json(RedisKeys.instances.alive("i1"))).toEqual({instanceId: "i1", startedAt: 1, protocol: 1});
+        expect(await redis.ttl(RedisKeys.instances.alive("i1"))).toBeGreaterThan(14000);
     });
 
     test("getAlive returns only the instances whose sign of life still exists", async (): Promise<void> => {
@@ -71,7 +71,7 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
 
         await instances.forget(["crashed", "stopped"]);
         expect(await instances.getGone()).toEqual([]);
-        expect(await redis.client.getSetMembers(RedisKeys.cluster.instancesIndex())).toEqual(["alive"]);
+        expect(await redis.client.getSetMembers(RedisKeys.instances.index())).toEqual(["alive"]);
     });
 
     test("getRunningProtocols reads the protocol of every running instance – null if its sign of life has none", async (): Promise<void> => {
@@ -81,12 +81,18 @@ describe.skipIf(!TestRedis.available)("InstanceStore against Redis", (): void =>
         await instances.remove("stopped");
         // A sign of life from a version before the protocol existed.
         await instances.markAlive({instanceId: "older", startedAt: 1, protocol: 1}, 15000);
-        await redis.client.set(RedisKeys.cluster.instanceAlive("older"), {instanceId: "older", startedAt: 1});
+        await redis.client.set(RedisKeys.instances.alive("older"), {instanceId: "older", startedAt: 1});
 
         expect(await instances.getRunningProtocols()).toEqual(new Map<string, number | null>([
             ["current", 1],
             ["newer", 2],
             ["older", null],
         ]));
+    });
+
+    test("claimProtocol writes the protocol once – later instances get the stored one", async (): Promise<void> => {
+        expect(await instances.claimProtocol(1)).toBe(1);
+        expect(await instances.claimProtocol(2)).toBe(1);
+        expect(await redis.json(RedisKeys.meta.protocol())).toBe(1);
     });
 });

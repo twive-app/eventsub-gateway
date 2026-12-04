@@ -28,7 +28,7 @@ describe.skipIf(!TestRedis.available)("AppAuthFailureStore against Redis", (): v
 
         expect(second.count).toBe(2);
         expect(second.remainingMs).toBeWithin(59000, 60001);
-        expect(await redis.ttl(RedisKeys.twitch.authFailures(address))).toBeWithin(59000, 60001);
+        expect(await redis.ttl(RedisKeys.addresses.authFailures(address))).toBeWithin(59000, 60001);
         expect(await failures.get(address)).toMatchObject({count: 2});
     });
 

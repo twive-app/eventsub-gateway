@@ -38,7 +38,7 @@ export class TestRedis {
         try {
             await redis.raw.connect();
             // The first command waits until the client is connected.
-            await redis.client.getSetMembers(RedisKeys.twitch.appsIndex());
+            await redis.client.getSetMembers(RedisKeys.apps.index());
         } catch (error) {
             redis.client.close();
             // Host and port only – the URL may hold a password.

@@ -81,7 +81,7 @@ export class AppStore {
 
     /** The application with this client id, or null. */
     public async find(clientId: string): Promise<App | null> {
-        return this.remember(clientId, await this.redisClient.get(RedisKeys.twitch.app(clientId), appSchema));
+        return this.remember(clientId, await this.redisClient.get(RedisKeys.apps.record(clientId), appSchema));
     }
 
     /** Conduit id of an application – from memory unless `fresh`. */
@@ -110,9 +110,9 @@ export class AppStore {
 
         // Two IDENTIFY`s at once may both get here – only one creates the record, the other reads it.
         const created: boolean = await this.redisClient.createIfNotExists(
-            RedisKeys.twitch.app(clientId),
+            RedisKeys.apps.record(clientId),
             app,
-            RedisKeys.twitch.appsIndex(),
+            RedisKeys.apps.index(),
             clientId,
         );
         if (created) {
@@ -127,7 +127,7 @@ export class AppStore {
 
     /** Changes fields of an application (safe against concurrent changes). */
     public async update(clientId: string, patch: AppPatch): Promise<App | null> {
-        const key: string = RedisKeys.twitch.app(clientId);
+        const key: string = RedisKeys.apps.record(clientId);
         const app: App | null = await this.redisClient.updateJson(key, appSchema, (current: App): App => ({
             ...current,
             ...patch,
@@ -145,7 +145,7 @@ export class AppStore {
     public async deactivate(clientId: string, cutoff: number): Promise<string | null> {
         let removedConduitId: string | null = null;
 
-        const key: string = RedisKeys.twitch.app(clientId);
+        const key: string = RedisKeys.apps.record(clientId);
         const app: App | null = await this.redisClient.updateJson(key, appSchema, (current: App): App => {
             // Reset per attempt – updateJson runs this again if the record changed meanwhile.
             removedConduitId = null;
@@ -172,11 +172,11 @@ export class AppStore {
      */
     public async removeInactive(clientId: string, cutoff: number): Promise<App | null> {
         const raw: unknown = await this.redisClient.evalScript(removeInactiveScript, [
-            RedisKeys.twitch.app(clientId),
-            RedisKeys.twitch.appToken(clientId),
-            RedisKeys.twitch.appUsers(clientId),
-            RedisKeys.twitch.appsIndex(),
-            RedisKeys.twitch.appPublicSubscriptions(clientId),
+            RedisKeys.apps.record(clientId),
+            RedisKeys.apps.token(clientId),
+            RedisKeys.apps.users(clientId),
+            RedisKeys.apps.index(),
+            RedisKeys.apps.subscriptions(clientId),
         ], [String(cutoff), clientId]);
 
         const removed: App | null = this.redisClient.parse(raw, appSchema);
@@ -188,60 +188,60 @@ export class AppStore {
 
     /** Client ids of all applications. */
     public async getClientIds(): Promise<string[]> {
-        return await this.redisClient.getSetMembers(RedisKeys.twitch.appsIndex());
+        return await this.redisClient.getSetMembers(RedisKeys.apps.index());
     }
 
     /** The cached app access token of an application. */
     public async getToken(clientId: string): Promise<AppToken | null> {
-        return await this.redisClient.get(RedisKeys.twitch.appToken(clientId), appTokenSchema);
+        return await this.redisClient.get(RedisKeys.apps.token(clientId), appTokenSchema);
     }
 
     /** Caches an app access token until it expires. */
     public async saveToken(clientId: string, token: AppToken, expiresInSeconds: number): Promise<void> {
-        await this.redisClient.set<AppToken>(RedisKeys.twitch.appToken(clientId), token, expiresInSeconds);
+        await this.redisClient.set<AppToken>(RedisKeys.apps.token(clientId), token, expiresInSeconds);
     }
 
     /** User ids that authorized the application. */
     public async getAuthorizedUsers(clientId: string): Promise<string[]> {
-        return await this.redisClient.getSetMembers(RedisKeys.twitch.appUsers(clientId));
+        return await this.redisClient.getSetMembers(RedisKeys.apps.users(clientId));
     }
 
     /** Adds authorized users. */
     public async addAuthorizedUsers(clientId: string, ...userIds: string[]): Promise<void> {
-        await this.redisClient.addToSet(RedisKeys.twitch.appUsers(clientId), ...userIds);
+        await this.redisClient.addToSet(RedisKeys.apps.users(clientId), ...userIds);
     }
 
     /** The public subscriptions the app requested. */
     public async getPublicSubscriptions(clientId: string): Promise<PublicSubscription[]> {
         return await this.redisClient.getHashValues(
-            RedisKeys.twitch.appPublicSubscriptions(clientId),
+            RedisKeys.apps.subscriptions(clientId),
             publicSubscriptionSchema,
         );
     }
 
     /** Remembers a public subscription under its key (type, version, condition). */
     public async addPublicSubscription(clientId: string, key: string, subscription: PublicSubscription): Promise<void> {
-        await this.redisClient.setHashField(RedisKeys.twitch.appPublicSubscriptions(clientId), key, subscription);
+        await this.redisClient.setHashField(RedisKeys.apps.subscriptions(clientId), key, subscription);
     }
 
     /** Forgets a public subscription; false if the app never requested it. */
     public async removePublicSubscription(clientId: string, key: string): Promise<boolean> {
-        return await this.redisClient.deleteHashField(RedisKeys.twitch.appPublicSubscriptions(clientId), key);
+        return await this.redisClient.deleteHashField(RedisKeys.apps.subscriptions(clientId), key);
     }
 
     /** Remembers when a user revoked the app – for `ttlSeconds`, shared by every instance. */
     public async markRevoked(clientId: string, userId: string, revokedAt: number, ttlSeconds: number): Promise<void> {
-        await this.redisClient.set<number>(RedisKeys.twitch.appRevocation(clientId, userId), revokedAt, ttlSeconds);
+        await this.redisClient.set<number>(RedisKeys.apps.revocation(clientId, userId), revokedAt, ttlSeconds);
     }
 
     /** When a user last revoked the app, or null if not within the remembered time. */
     public async getRevokedAt(clientId: string, userId: string): Promise<number | null> {
-        return await this.redisClient.get(RedisKeys.twitch.appRevocation(clientId, userId), revokedAtSchema);
+        return await this.redisClient.get(RedisKeys.apps.revocation(clientId, userId), revokedAtSchema);
     }
 
     /** Removes a user that revoked the authorization. */
     public async removeAuthorizedUser(clientId: string, userId: string): Promise<void> {
-        await this.redisClient.removeFromSet(RedisKeys.twitch.appUsers(clientId), userId);
+        await this.redisClient.removeFromSet(RedisKeys.apps.users(clientId), userId);
     }
 
     /** Keeps the conduit id in memory. */

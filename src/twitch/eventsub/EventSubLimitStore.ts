@@ -25,7 +25,7 @@ export type SubscriptionUsage = z.infer<typeof subscriptionUsageSchema>;
 /** How close an application is to Twitch's subscription limit. */
 export type SubscriptionLimitLevel = SubscriptionUsage["level"];
 
-/** Owns twitch:apps:<clientId>:usage – the subscription usage of every app, shared by every instance. */
+/** Owns app:<clientId>:usage – the subscription usage of every app, shared by every instance. */
 @Bean()
 export class EventSubLimitStore {
     @Autowired()
@@ -34,7 +34,7 @@ export class EventSubLimitStore {
     /** Stores the usage of an app and returns the one it replaced (null if none) – one atomic step. */
     public async swap(clientId: string, usage: SubscriptionUsage): Promise<SubscriptionUsage | null> {
         return await this.redisClient.getAndSet(
-            RedisKeys.twitch.appUsage(clientId),
+            RedisKeys.apps.usage(clientId),
             usage,
             usageTtlSeconds,
             subscriptionUsageSchema,
@@ -44,13 +44,13 @@ export class EventSubLimitStore {
     /** The stored usage of several apps in one round trip; null where none is stored. */
     public async getMany(clientIds: string[]): Promise<(SubscriptionUsage | null)[]> {
         return await this.redisClient.mGet(
-            clientIds.map((clientId: string): string => RedisKeys.twitch.appUsage(clientId)),
+            clientIds.map((clientId: string): string => RedisKeys.apps.usage(clientId)),
             subscriptionUsageSchema,
         );
     }
 
     /** Forgets the usage of an app. */
     public async remove(clientId: string): Promise<void> {
-        await this.redisClient.delete(RedisKeys.twitch.appUsage(clientId));
+        await this.redisClient.delete(RedisKeys.apps.usage(clientId));
     }
 }

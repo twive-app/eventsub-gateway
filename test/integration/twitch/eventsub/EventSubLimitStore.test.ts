@@ -33,11 +33,11 @@ describe.skipIf(!TestRedis.available)("EventSubLimitStore against Redis", (): vo
 
     test("the usage expires after about 2 h, and every write renews it", async (): Promise<void> => {
         await store.swap("a", usageOf(8, "warning"));
-        await redis.raw.send("PEXPIRE", [RedisKeys.twitch.appUsage("a"), "1000"]);
+        await redis.raw.send("PEXPIRE", [RedisKeys.apps.usage("a"), "1000"]);
         await store.swap("a", usageOf(9, "warning"));
 
-        expect(await redis.ttl(RedisKeys.twitch.appUsage("a"))).toBeWithin(2 * 3600 * 1000 - 5000, 2 * 3600 * 1000 + 1);
-        expect(await redis.json<SubscriptionUsage>(RedisKeys.twitch.appUsage("a"))).toEqual(usageOf(9, "warning"));
+        expect(await redis.ttl(RedisKeys.apps.usage("a"))).toBeWithin(2 * 3600 * 1000 - 5000, 2 * 3600 * 1000 + 1);
+        expect(await redis.json<SubscriptionUsage>(RedisKeys.apps.usage("a"))).toEqual(usageOf(9, "warning"));
     });
 
     test("of two instances writing a new level at once, exactly one sees the change", async (): Promise<void> => {
@@ -57,11 +57,11 @@ describe.skipIf(!TestRedis.available)("EventSubLimitStore against Redis", (): vo
         await store.remove("a");
 
         expect(await store.getMany(["a", "b", "c"])).toEqual([null, usageOf(1, "ok"), null]);
-        expect(await redis.exists(RedisKeys.twitch.appUsage("a"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.usage("a"))).toBe(false);
     });
 
     test("a stored value that isn't the schema reads as null", async (): Promise<void> => {
-        await redis.raw.set(RedisKeys.twitch.appUsage("a"), "{\"level\":\"unknown\"}");
+        await redis.raw.set(RedisKeys.apps.usage("a"), "{\"level\":\"unknown\"}");
 
         expect(await store.getMany(["a"])).toEqual([null]);
         expect(await store.swap("a", usageOf(1, "ok"))).toBeNull();

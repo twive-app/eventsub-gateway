@@ -32,7 +32,7 @@ describe("two instances on one Redis", (): void => {
         expect(onFirst?.conduitId).toBe(first.twitch.conduitsOf(clientId)[0].id);
         expect(onSecond?.conduitId).toBe(onFirst?.conduitId ?? "");
         expect(first.twitch.count("POST /eventsub/conduits")).toBe(1);
-        expect(first.locks.acquired.get(`apps:${clientId}:setup`)).toBe(2);
+        expect(first.locks.acquired.get(`app:${clientId}:setup`)).toBe(2);
     });
 
     test("a revoke on one instance stops a restore on the other that read the scopes before", async (): Promise<void> => {

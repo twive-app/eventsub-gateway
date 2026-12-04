@@ -30,7 +30,7 @@ export class LockStore {
     /** Takes the lock if nobody holds it; true if it is now held with this token for `ttlMs`. */
     public async acquire(name: string[], token: string, ttlMs: number): Promise<boolean> {
         const [result]: unknown[] = await this.redisClient.transaction((multi: RedisClientTransaction): void => {
-            multi.set(RedisKeys.cluster.lock(name), token, {
+            multi.set(RedisKeys.lock(name), token, {
                 expiration: {
                     type: "PX",
                     value: ttlMs,
@@ -43,7 +43,7 @@ export class LockStore {
 
     /** Gives a held lock a new TTL; false if it expired or another token holds it now. */
     public async extend(name: string[], token: string, ttlMs: number): Promise<boolean> {
-        return Number(await this.redisClient.evalScript(extendScript, [RedisKeys.cluster.lock(name)], [
+        return Number(await this.redisClient.evalScript(extendScript, [RedisKeys.lock(name)], [
             token,
             String(Math.ceil(ttlMs)),
         ])) === 1;
@@ -54,7 +54,7 @@ export class LockStore {
      * held it.
      */
     public async release(name: string[], token: string, keepMs: number = 0): Promise<boolean> {
-        return Number(await this.redisClient.evalScript(releaseScript, [RedisKeys.cluster.lock(name)], [
+        return Number(await this.redisClient.evalScript(releaseScript, [RedisKeys.lock(name)], [
             token,
             String(Math.max(0, Math.ceil(keepMs))),
         ])) === 1;

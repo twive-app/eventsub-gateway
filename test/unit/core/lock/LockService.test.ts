@@ -4,7 +4,7 @@ import {provideBean} from "../../../helpers.ts";
 import {LockStoreMockup} from "../../../mockups/LockStoreMockup.ts";
 import {LoggerMockup} from "../../../mockups/LoggerMockup.ts";
 
-const job: string[] = ["jobs", "test"];
+const job: string[] = ["job", "test"];
 
 /** A promise that the test resolves by hand. */
 interface Gate {
@@ -127,7 +127,7 @@ describe("LockService", (): void => {
 
     test("tokens carry the instance id, so a lock in Redis shows who holds it", async (): Promise<void> => {
         await locks.tryRun(job, async (): Promise<void> => {
-            expect(store.locks.get("jobs:test")?.token.startsWith("instance-1:")).toBe(true);
+            expect(store.locks.get("job:test")?.token.startsWith("instance-1:")).toBe(true);
         });
     });
 });

@@ -46,17 +46,17 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
         redis.configure({GATEWAY_IDENTIFY_TIMEOUT: "5000"});
         await connections.createPending("c1", "203.0.113.5");
 
-        expect(await redis.json(RedisKeys.gateway.pendingConnection("c1"))).toMatchObject({connectionId: "c1", remoteAddress: "203.0.113.5", authenticating: false, instanceId: "instance-1"});
-        expect(await redis.ttl(RedisKeys.gateway.pendingConnection("c1"))).toBeWithin(4000, 5001);
+        expect(await redis.json(RedisKeys.pendingConnection("c1"))).toMatchObject({connectionId: "c1", remoteAddress: "203.0.113.5", authenticating: false, instanceId: "instance-1"});
+        expect(await redis.ttl(RedisKeys.pendingConnection("c1"))).toBeWithin(4000, 5001);
     });
 
     test("getInstanceIds: the instance of the record, of the pending entry during a RESUME, else null", async (): Promise<void> => {
         await sessions.create(app, null, await claimed("c1"));
         await connections.createPending("c2", "203.0.113.5");
         // A record from before instances had ids.
-        await redis.raw.set(RedisKeys.gateway.connection(app, "c3"), JSON.stringify({connectionId: "c3", sessionId: "s3", remoteAddress: "203.0.113.5", connectedAt: 1, lastHeartbeatAt: 1}));
+        await redis.raw.set(RedisKeys.apps.connection(app, "c3"), JSON.stringify({connectionId: "c3", sessionId: "s3", remoteAddress: "203.0.113.5", connectedAt: 1, lastHeartbeatAt: 1}));
 
-        expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({instanceId: "instance-1"});
+        expect(await redis.json(RedisKeys.apps.connection(app, "c1"))).toMatchObject({instanceId: "instance-1"});
         expect(await connections.getInstanceIds(app, ["c1", "c2", "c3", "missing"])).toEqual(["instance-1", "instance-1", null, null]);
         expect(await connections.getInstanceIds(app, [])).toEqual([]);
     });
@@ -82,14 +82,14 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
 
     test("heartbeat records the time and renews the TTLs of connection and session", async (): Promise<void> => {
         const session: GatewaySessionData = await sessions.create(app, null, await claimed("c1"));
-        const keys: string[] = [RedisKeys.gateway.connection(app, "c1"), RedisKeys.gateway.session(app, session.sessionId), RedisKeys.gateway.sessionSeq(app, session.sessionId)];
+        const keys: string[] = [RedisKeys.apps.connection(app, "c1"), RedisKeys.apps.session(app, session.sessionId), RedisKeys.apps.sessionSeq(app, session.sessionId)];
         for (const key of keys) await redis.raw.send("PEXPIRE", [key, "1000"]);
 
         setSystemTime(new Date(2026, 10, 17, 12, 0, 0));
         // The session's sequence comes back – the socket catches up if it is behind.
         expect(await connections.heartbeat(app, "c1", session.sessionId)).toBe(0);
 
-        expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({lastHeartbeatAt: new Date(2026, 10, 17, 12, 0, 0).getTime()});
+        expect(await redis.json(RedisKeys.apps.connection(app, "c1"))).toMatchObject({lastHeartbeatAt: new Date(2026, 10, 17, 12, 0, 0).getTime()});
         // Connection: two heartbeat intervals; session: the attached TTL.
         expect(await redis.ttl(keys[0])).toBeWithin(80000, 82501);
         expect(await redis.ttl(keys[1])).toBeGreaterThan(200000);
@@ -98,7 +98,7 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
 
     test("a heartbeat of an unknown connection creates nothing", async (): Promise<void> => {
         expect(await connections.heartbeat(app, "c1", crypto.randomUUID())).toBeNull();
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c1"))).toBe(false);
     });
 
     test("getStates: pending, gone and identified connections in one call", async (): Promise<void> => {
@@ -120,7 +120,7 @@ describe.skipIf(!TestRedis.available)("ConnectionStore against Redis", (): void 
         const session: GatewaySessionData = await sessions.create(app, null, await claimed("c1"));
         await connections.remove({connectionId: "c1", clientId: app, sessionId: session.sessionId});
 
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
-        expect(await redis.exists(RedisKeys.gateway.pendingConnection("c1"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c1"))).toBe(false);
+        expect(await redis.exists(RedisKeys.pendingConnection("c1"))).toBe(false);
     });
 });

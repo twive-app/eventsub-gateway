@@ -43,7 +43,7 @@ export class AppConduitCheckService {
      */
     @Cron("0 */5 * * * *")
     public async checkConduits(): Promise<void> {
-        await this.lockService.tryRun(["jobs", "conduit-check"], async (): Promise<void> => {
+        await this.lockService.tryRun(["job", "conduit-check"], async (): Promise<void> => {
             for (const clientId of await this.appStore.getClientIds()) {
                 try {
                     await this.checkConduit(clientId);

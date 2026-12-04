@@ -13,10 +13,10 @@ describe.skipIf(!TestRedis.available)("AppStore against Redis", (): void => {
     /** Every key of an app – what removeInactive has to delete. */
     function keysOf(clientId: string): string[] {
         return [
-            RedisKeys.twitch.app(clientId),
-            RedisKeys.twitch.appToken(clientId),
-            RedisKeys.twitch.appUsers(clientId),
-            RedisKeys.twitch.appPublicSubscriptions(clientId),
+            RedisKeys.apps.record(clientId),
+            RedisKeys.apps.token(clientId),
+            RedisKeys.apps.users(clientId),
+            RedisKeys.apps.subscriptions(clientId),
         ];
     }
 
@@ -73,7 +73,7 @@ describe.skipIf(!TestRedis.available)("AppStore against Redis", (): void => {
             store.update("abc", {hasAuthorizationSubscriptions: true}),
         ]);
 
-        expect(await redis.json(RedisKeys.twitch.app("abc"))).toMatchObject({botUserId: "999", conduitId: "conduit-1", hasAuthorizationSubscriptions: true});
+        expect(await redis.json(RedisKeys.apps.record("abc"))).toMatchObject({botUserId: "999", conduitId: "conduit-1", hasAuthorizationSubscriptions: true});
     });
 
     test("removeInactive deletes app, token, users, public subscriptions and index entry – nothing of other apps", async (): Promise<void> => {
@@ -101,10 +101,10 @@ describe.skipIf(!TestRedis.available)("AppStore against Redis", (): void => {
     });
 
     test("a record from before lastActiveAt counts from its last update", async (): Promise<void> => {
-        await redis.client.set(RedisKeys.twitch.app("abc"), {
+        await redis.client.set(RedisKeys.apps.record("abc"), {
             clientId: "abc", botUserId: null, conduitId: null, hasAuthorizationSubscriptions: false, createdAt: 0, updatedAt: start.getTime(),
         });
-        await redis.client.addToSet(RedisKeys.twitch.appsIndex(), "abc");
+        await redis.client.addToSet(RedisKeys.apps.index(), "abc");
 
         expect(await store.removeInactive("abc", start.getTime() - day)).toBeNull();
         expect(await store.removeInactive("abc", start.getTime() + day)).not.toBeNull();
@@ -115,7 +115,7 @@ describe.skipIf(!TestRedis.available)("AppStore against Redis", (): void => {
         setSystemTime(new Date(start.getTime() + 31 * day));
 
         expect(await store.deactivate("abc", start.getTime() + day)).toBe("conduit-abc");
-        expect(await redis.json(RedisKeys.twitch.app("abc"))).toMatchObject({conduitId: null, hasAuthorizationSubscriptions: false, lastActiveAt: start.getTime()});
+        expect(await redis.json(RedisKeys.apps.record("abc"))).toMatchObject({conduitId: null, hasAuthorizationSubscriptions: false, lastActiveAt: start.getTime()});
         // Users and public subscriptions stay – the next IDENTIFY restores them.
         expect(await store.getAuthorizedUsers("abc")).toHaveLength(2);
     });

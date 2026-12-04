@@ -26,7 +26,7 @@ export class AppAuthFailureStore {
     public async record(addressKey: string, windowMs: number): Promise<AuthFailureCount> {
         const reply: unknown = await this.redisClient.evalScript(
             recordScript,
-            [RedisKeys.twitch.authFailures(addressKey)],
+            [RedisKeys.addresses.authFailures(addressKey)],
             [String(windowMs)],
         );
         const [count, remainingMs]: unknown[] = Array.isArray(reply) ? reply : [];
@@ -38,7 +38,7 @@ export class AppAuthFailureStore {
 
     /** The failures of an address in its current window – null if it has none. */
     public async get(addressKey: string): Promise<AuthFailureCount | null> {
-        const key: string = RedisKeys.twitch.authFailures(addressKey);
+        const key: string = RedisKeys.addresses.authFailures(addressKey);
         const [count, remainingMs]: unknown[] = await this.redisClient.pipeline(
             (multi: RedisClientTransaction): void => {
                 multi.get(key);

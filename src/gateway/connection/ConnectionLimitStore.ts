@@ -44,26 +44,26 @@ export class ConnectionLimitStore {
     /** Takes a connection slot of an address for an instance; false if the address has `limit` already. */
     public async acquire(instanceId: string, addressKey: string, limit: number): Promise<boolean> {
         return Number(await this.redisClient.evalScript(acquireScript, [
-            RedisKeys.gateway.addressConnections(addressKey),
-            RedisKeys.gateway.instanceAddressConnections(instanceId),
+            RedisKeys.addresses.connections(addressKey),
+            RedisKeys.instances.connections(instanceId),
         ], [String(limit), addressKey])) === 1;
     }
 
     /** Gives a slot of an address back. */
     public async release(instanceId: string, addressKey: string): Promise<void> {
         await this.redisClient.evalScript(releaseScript, [
-            RedisKeys.gateway.addressConnections(addressKey),
-            RedisKeys.gateway.instanceAddressConnections(instanceId),
+            RedisKeys.addresses.connections(addressKey),
+            RedisKeys.instances.connections(instanceId),
         ], [addressKey]);
     }
 
     /** Undoes every slot of a gone instance; the number of addresses it had. */
     public async releaseInstance(instanceId: string): Promise<number> {
-        const shareKey: string = RedisKeys.gateway.instanceAddressConnections(instanceId);
+        const shareKey: string = RedisKeys.instances.connections(instanceId);
         const addressKeys: string[] = await this.redisClient.getHashFields(shareKey);
         return Number(await this.redisClient.evalScript(releaseInstanceScript, [
             shareKey,
-            ...addressKeys.map((addressKey: string): string => RedisKeys.gateway.addressConnections(addressKey)),
+            ...addressKeys.map((addressKey: string): string => RedisKeys.addresses.connections(addressKey)),
         ], addressKeys));
     }
 }

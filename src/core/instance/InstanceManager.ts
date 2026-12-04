@@ -17,6 +17,8 @@ import type {ProcessManager} from "@core/process/ProcessManager.ts";
  * The cluster protocol: raise it whenever a change makes Redis data or instance messages unreadable for the previous
  * version (a key, a JSON record, a Lua script, an @InstanceMessage). Instances with another protocol must not run on
  * the same Redis database – a new one refuses to start next to them, so such an update stops every instance first.
+ * The data keeps the protocol it was written with (meta:protocol): on other data an instance doesn't start either –
+ * such an update brings a migration, or the data starts over.
  */
 export const clusterProtocol: number = 1;
 
@@ -58,6 +60,16 @@ export class InstanceManager {
      */
     @OnRedisReady()
     public async register(): Promise<void> {
+        const storedProtocol: number | null = await this.storedProtocol();
+        if (storedProtocol !== null && storedProtocol !== clusterProtocol) {
+            this.logger.error("CLUSTER", "The data in this Redis database is from another gateway version", {
+                id: this.instanceId,
+                protocol: clusterProtocol,
+                dataProtocol: storedProtocol,
+            });
+            return await this.processManager.shutdown("incompatible data", 1);
+        }
+
         const incompatible: string[] = await this.incompatibleInstances();
         if (incompatible.length > 0) {
             this.logger.error("CLUSTER", "Another gateway version runs on this Redis database, stop it first", {
@@ -192,6 +204,21 @@ export class InstanceManager {
                 type: envelope.type,
                 from: envelope.from,
             }, error);
+        }
+    }
+
+    /**
+     * The cluster protocol of the data (written by the first instance) – null if Redis can't tell (this runs only once,
+     * a failure must not keep the instance from its inbox).
+     */
+    private async storedProtocol(): Promise<number | null> {
+        try {
+            return await this.instanceStore.claimProtocol(clusterProtocol);
+        } catch (error) {
+            this.logger.warn("CLUSTER", "Could not check the version of the data", {
+                id: this.instanceId,
+            }, error);
+            return null;
         }
     }
 

@@ -36,7 +36,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
     /** The replay buffer as stored. */
     async function buffer(sessionId: string): Promise<GatewayPayload[]> {
-        const raw: string[] = await redis.raw.send("LRANGE", [RedisKeys.gateway.sessionBuffer(app, sessionId), "0", "-1"]) as string[];
+        const raw: string[] = await redis.raw.send("LRANGE", [RedisKeys.apps.sessionBuffer(app, sessionId), "0", "-1"]) as string[];
         return raw.map((entry: string): GatewayPayload => JSON.parse(entry) as GatewayPayload);
     }
 
@@ -77,16 +77,16 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     test("create: session, sequence 0 and index entry with the attached TTL; the connection is identified", async (): Promise<void> => {
         const session: GatewaySessionData = await identified("c1", ["CHANNEL_CHEER"]);
 
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({clientId: app, events: ["CHANNEL_CHEER"], connectionId: "c1"});
-        expect(await redis.raw.get(RedisKeys.gateway.sessionSeq(app, session.sessionId))).toBe("0");
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([session.sessionId]);
-        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(
+        expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({clientId: app, events: ["CHANNEL_CHEER"], connectionId: "c1"});
+        expect(await redis.raw.get(RedisKeys.apps.sessionSeq(app, session.sessionId))).toBe("0");
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([session.sessionId]);
+        expect(await redis.ttl(RedisKeys.apps.session(app, session.sessionId))).toBeWithin(
             attachedTtl - 2000,
             attachedTtl + 1,
         );
 
-        expect(await redis.exists(RedisKeys.gateway.pendingConnection("c1"))).toBe(false);
-        expect(await redis.json(RedisKeys.gateway.connection(app, "c1"))).toMatchObject({connectionId: "c1", sessionId: session.sessionId});
+        expect(await redis.exists(RedisKeys.pendingConnection("c1"))).toBe(false);
+        expect(await redis.json(RedisKeys.apps.connection(app, "c1"))).toMatchObject({connectionId: "c1", sessionId: session.sessionId});
     });
 
     test("dispatch: own sequence numbers per session, the event filter and the replay buffer", async (): Promise<void> => {
@@ -98,7 +98,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         expect((await buffer(all.sessionId)).map((payload: GatewayPayload): string | null => payload.t)).toEqual(["CHANNEL_FOLLOW", "CHANNEL_CHEER"]);
         // Byte for byte what the connection is sent live.
-        const [stored]: string[] = await redis.raw.send("LRANGE", [RedisKeys.gateway.sessionBuffer(app, cheers.sessionId), "0", "-1"]) as string[];
+        const [stored]: string[] = await redis.raw.send("LRANGE", [RedisKeys.apps.sessionBuffer(app, cheers.sessionId), "0", "-1"]) as string[];
         expect(stored).toBe(GatewayProtocol.serializeDispatch("CHANNEL_CHEER", JSON.stringify({bits: 100}), 1));
     });
 
@@ -110,7 +110,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const sequences: (number | null)[] = (await buffer(session.sessionId))
             .map((payload: GatewayPayload): number | null => payload.s);
         expect(sequences).toEqual([3, 4, 5]);
-        expect(await redis.ttl(RedisKeys.gateway.sessionBuffer(app, session.sessionId))).toBeWithin(
+        expect(await redis.ttl(RedisKeys.apps.sessionBuffer(app, session.sessionId))).toBeWithin(
             attachedTtl - 2000,
             attachedTtl + 1,
         );
@@ -123,25 +123,25 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         expect(await dispatch("RESUMED")).toEqual({[cheers.sessionId]: null});
         expect(await buffer(cheers.sessionId)).toEqual([]);
-        expect(await redis.raw.get(RedisKeys.gateway.sessionSeq(app, cheers.sessionId))).toBe("0");
+        expect(await redis.raw.get(RedisKeys.apps.sessionSeq(app, cheers.sessionId))).toBe("0");
     });
 
     test("an expired session is dropped from the index by the next dispatch", async (): Promise<void> => {
         const expired: GatewaySessionData = await identified("c1");
         const alive: GatewaySessionData = await identified("c2");
-        await redis.raw.del(RedisKeys.gateway.session(app, expired.sessionId));
+        await redis.raw.del(RedisKeys.apps.session(app, expired.sessionId));
 
         expect(await dispatch("CHANNEL_CHEER")).toEqual({[alive.sessionId]: 1});
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([alive.sessionId]);
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([alive.sessionId]);
     });
 
     test("detach: the session waits for RESUME with the resume timeout and keeps buffering", async (): Promise<void> => {
         const session: GatewaySessionData = await identified("c1");
         await sessions.detach(app, session.sessionId, "c1");
 
-        const sessionKey: string = RedisKeys.gateway.session(app, session.sessionId);
+        const sessionKey: string = RedisKeys.apps.session(app, session.sessionId);
         expect(await redis.json(sessionKey)).toMatchObject({connectionId: null, events: null});
-        for (const key of [sessionKey, RedisKeys.gateway.sessionSeq(app, session.sessionId)]) {
+        for (const key of [sessionKey, RedisKeys.apps.sessionSeq(app, session.sessionId)]) {
             expect(await redis.ttl(key)).toBeWithin(118000, 120001);
         }
 
@@ -155,8 +155,8 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const session: GatewaySessionData = await identified("c1");
         await sessions.detach(app, session.sessionId, "c-old");
 
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: "c1"});
-        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeGreaterThan(120001);
+        expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({connectionId: "c1"});
+        expect(await redis.ttl(RedisKeys.apps.session(app, session.sessionId))).toBeGreaterThan(120001);
     });
 
     test("with GATEWAY_RESUME_TIMEOUT=0 detach ends the session right away", async (): Promise<void> => {
@@ -164,9 +164,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const session: GatewaySessionData = await identified("c1");
         await sessions.detach(app, session.sessionId, "c1");
 
-        expect(await redis.exists(RedisKeys.gateway.session(app, session.sessionId))).toBe(false);
-        expect(await redis.exists(RedisKeys.gateway.sessionSeq(app, session.sessionId))).toBe(false);
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([]);
+        expect(await redis.exists(RedisKeys.apps.session(app, session.sessionId))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.sessionSeq(app, session.sessionId))).toBe(false);
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([]);
     });
 
     test("endConnection: the connection keys are gone, the session waits for RESUME – or ends with a session-ending close", async (): Promise<void> => {
@@ -176,20 +176,20 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         await sessions.endConnection({connectionId: "c1", clientId: app, sessionId: resumable.sessionId}, false);
         await sessions.endConnection({connectionId: "c2", clientId: app, sessionId: ended.sessionId}, true);
 
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c2"))).toBe(false);
-        expect(await redis.json(RedisKeys.gateway.session(app, resumable.sessionId))).toMatchObject({
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c1"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c2"))).toBe(false);
+        expect(await redis.json(RedisKeys.apps.session(app, resumable.sessionId))).toMatchObject({
             connectionId: null,
         });
-        expect(await redis.exists(RedisKeys.gateway.session(app, ended.sessionId))).toBe(false);
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([resumable.sessionId]);
+        expect(await redis.exists(RedisKeys.apps.session(app, ended.sessionId))).toBe(false);
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([resumable.sessionId]);
     });
 
     test("endConnection of a connection whose session was resumed elsewhere leaves the session alone", async (): Promise<void> => {
         const session: GatewaySessionData = await identified("c1");
         await sessions.endConnection({connectionId: "c-old", clientId: app, sessionId: session.sessionId}, true);
 
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: "c1"});
+        expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({connectionId: "c1"});
     });
 
     test("endConnections (shutdown): every session waits for RESUME, no connection key is left", async (): Promise<void> => {
@@ -204,12 +204,12 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         ]);
 
         for (const session of [first, second]) {
-            expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({
+            expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({
                 connectionId: null,
             });
         }
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c1"))).toBe(false);
-        expect(await redis.exists(RedisKeys.gateway.pendingConnection("c3"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c1"))).toBe(false);
+        expect(await redis.exists(RedisKeys.pendingConnection("c3"))).toBe(false);
     });
 
     test("attach (RESUME): the new connection takes over and gets the buffer and the previous connection", async (): Promise<void> => {
@@ -222,14 +222,14 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         expect(attached?.previousConnectionId).toBeNull();
         expect(attached?.buffer.map((payload: GatewayPayload): unknown => payload.d)).toEqual([{n: 1}, {n: 2}]);
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: "c2"});
+        expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({connectionId: "c2"});
         // Back to the TTL of an attached session, and c2 is identified.
-        expect(await redis.ttl(RedisKeys.gateway.session(app, session.sessionId))).toBeWithin(
+        expect(await redis.ttl(RedisKeys.apps.session(app, session.sessionId))).toBeWithin(
             attachedTtl - 2000,
             attachedTtl + 1,
         );
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c2"))).toBe(true);
-        expect(await redis.exists(RedisKeys.gateway.pendingConnection("c2"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c2"))).toBe(true);
+        expect(await redis.exists(RedisKeys.pendingConnection("c2"))).toBe(false);
     });
 
     test("attach while the old connection still holds the session names it, so it can be replaced", async (): Promise<void> => {
@@ -239,7 +239,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         expect(attached?.previousConnectionId).toBe("c1");
         // The old connection can't end the session anymore – it belongs to c2 now.
         await sessions.destroyOwned(app, session.sessionId, "c1");
-        expect(await redis.exists(RedisKeys.gateway.session(app, session.sessionId))).toBe(true);
+        expect(await redis.exists(RedisKeys.apps.session(app, session.sessionId))).toBe(true);
     });
 
     test("attach of an unknown session is null", async (): Promise<void> => {
@@ -254,9 +254,9 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         await sessions.abandonResume(app, session.sessionId, pending);
 
-        expect(await redis.exists(RedisKeys.gateway.session(app, session.sessionId))).toBe(false);
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([]);
-        expect(await redis.exists(RedisKeys.gateway.connection(app, "c2"))).toBe(false);
+        expect(await redis.exists(RedisKeys.apps.session(app, session.sessionId))).toBe(false);
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([]);
+        expect(await redis.exists(RedisKeys.apps.connection(app, "c2"))).toBe(false);
         expect((await connections.claimPending("c2")).status).toBe("claimed");
     });
 
@@ -264,21 +264,21 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         const session: GatewaySessionData = await identified("c1");
         expect(await sessions.hasSessions(app)).toBe(true);
 
-        await redis.raw.del(RedisKeys.gateway.session(app, session.sessionId));
+        await redis.raw.del(RedisKeys.apps.session(app, session.sessionId));
         expect(await sessions.hasSessions(app)).toBe(false);
-        expect(await redis.client.getSetMembers(RedisKeys.gateway.sessionsIndex(app))).toEqual([]);
+        expect(await redis.client.getSetMembers(RedisKeys.apps.sessions(app))).toEqual([]);
     });
 
     /** Makes the connection's record say it belongs to another instance. */
     async function ownedBy(connectionId: string, instanceId: string): Promise<void> {
-        const key: string = RedisKeys.gateway.connection(app, connectionId);
+        const key: string = RedisKeys.apps.connection(app, connectionId);
         const record: Record<string, unknown> | null = await redis.json<Record<string, unknown>>(key);
         await redis.raw.send("SET", [key, JSON.stringify({...record, instanceId}), "KEEPTTL"]);
     }
 
     /** The connection the session is attached to, null if detached. */
     async function attachedTo(session: GatewaySessionData): Promise<string | null> {
-        const stored: GatewaySessionData | null = await redis.json(RedisKeys.gateway.session(app, session.sessionId));
+        const stored: GatewaySessionData | null = await redis.json(RedisKeys.apps.session(app, session.sessionId));
         return stored?.connectionId ?? null;
     }
 
@@ -290,7 +290,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         // A new process: once Redis is reachable (@OnRedisReady), its SessionStore detaches the old sessions.
         await new SessionStore().detachPreviousRun();
 
-        expect(await redis.json(RedisKeys.gateway.session(app, session.sessionId))).toMatchObject({connectionId: null});
+        expect(await redis.json(RedisKeys.apps.session(app, session.sessionId))).toMatchObject({connectionId: null});
         expect(redis.logger.messages("success")).toContain("Sessions of instances that are gone detached, clients can RESUME");
     });
 
@@ -302,7 +302,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         await instances.markAlive({instanceId: "other", startedAt: 1, protocol: 1}, 15000);
         await ownedBy("c1", "other");
         await ownedBy("c2", "gone");
-        await redis.raw.del(RedisKeys.gateway.connection(app, "c3"));
+        await redis.raw.del(RedisKeys.apps.connection(app, "c3"));
 
         await sessions.detachDeadInstances();
 
@@ -317,7 +317,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         // RESUME on c2: the session already points to c2, the promotion of c2's pending entry hasn't run yet.
         await sessions.detach(app, session.sessionId, "c1");
         await connections.createPending("c2", "203.0.113.5");
-        const key: string = RedisKeys.gateway.session(app, session.sessionId);
+        const key: string = RedisKeys.apps.session(app, session.sessionId);
         const stored: GatewaySessionData | null = await redis.json(key);
         await redis.raw.send("SET", [key, JSON.stringify({...stored, connectionId: "c2"}), "KEEPTTL"]);
 
@@ -329,7 +329,7 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     test("the periodic run is skipped while another instance runs it", async (): Promise<void> => {
         const session: GatewaySessionData = await identified("c1");
         await ownedBy("c1", "gone");
-        await new LockStore().acquire(["jobs", "session-detach"], "other:token", 30000);
+        await new LockStore().acquire(["job", "session-detach"], "other:token", 30000);
 
         await sessions.detachDeadInstances();
 

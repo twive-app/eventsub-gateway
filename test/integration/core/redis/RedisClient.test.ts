@@ -17,7 +17,7 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
 
     beforeEach((): void => {
         redis.reset();
-        key = RedisKeys.twitch.app("counter");
+        key = RedisKeys.apps.record("counter");
     });
 
     afterEach(async (): Promise<void> => {
@@ -35,7 +35,7 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
 
     test("every key lands under REDIS_KEY_PREFIX", async (): Promise<void> => {
         await redis.client.set(key, {count: 0, touchedBy: []});
-        expect(key.startsWith(`${redis.prefix}:twitch:`)).toBe(true);
+        expect(key.startsWith(`${redis.prefix}:app:`)).toBe(true);
         expect(await redis.exists(key)).toBe(true);
     });
 
@@ -90,7 +90,7 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
     });
 
     test("delete removes every given key", async (): Promise<void> => {
-        const other: string = RedisKeys.twitch.app("other");
+        const other: string = RedisKeys.apps.record("other");
         await redis.client.set(key, 1);
         await redis.client.set(other, 2);
         await redis.client.delete(key, other);
@@ -106,7 +106,7 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
     });
 
     test("transaction runs every command in one step and returns the results in order", async (): Promise<void> => {
-        const index: string = RedisKeys.twitch.appsIndex();
+        const index: string = RedisKeys.apps.index();
         const results: unknown[] = await redis.client.transaction((multi: RedisClientTransaction): void => {
             multi.set(key, "1", {expiration: {type: "PX", value: 60000}}).exists(key).sAdd(index, ["a", "b"]).sCard(index).get(key);
         });
@@ -116,7 +116,7 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
     });
 
     test("createIfNotExists: of two parallel creates exactly one wins", async (): Promise<void> => {
-        const index: string = RedisKeys.twitch.appsIndex();
+        const index: string = RedisKeys.apps.index();
         const created: boolean[] = await Promise.all([
             redis.client.createIfNotExists(key, {count: 1, touchedBy: []}, index, "counter"),
             redis.client.createIfNotExists(key, {count: 2, touchedBy: []}, index, "counter"),

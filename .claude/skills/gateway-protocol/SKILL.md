@@ -17,7 +17,7 @@ GatewayServer        Bun.serve WebSocket: upgrade, connection limits, ?v=, JSON 
      ├─ ConnectionAuthService the steps IDENTIFY and RESUME share: claim the pending entry, auth failure limit,
      │                        rejected credentials, errors → INVALID_SESSION, metric, session onto the connection
      ├─ ConnectionRegistry   the sockets of this process: send, backlog, rate limit, heartbeat and identify timeouts
-     ├─ ConnectionStore      gateway:pending:<id> before IDENTIFY, gateway:apps:<id>:connections:<id> after – both
+     ├─ ConnectionStore      pending-connection:<id> before IDENTIFY, app:<id>:connection:<id> after – both
      │                       with the instanceId of the process that has the socket
      └─ SessionStore         sessions, sequence numbers, replay buffers (Lua in SessionStoreScripts)
 SessionDispatcher    an event to every session of an app – the only way other code reaches clients; sockets on other
@@ -104,7 +104,7 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   sending the replay. A gap in the buffer → INVALID_SESSION `{resumable: false}`. A session still attached to another
   socket is taken over: 4011 for the old one – on this instance right away, on another one through a "replace-session"
   message, closed there only while that socket still holds the session.
-- INVALID_SESSION keeps the socket open and renews `gateway:pending:<id>`, so the client can IDENTIFY again.
+- INVALID_SESSION keeps the socket open and renews `pending-connection:<id>`, so the client can IDENTIFY again.
   `authenticating` in the pending JSON (compare-and-set) rejects a parallel IDENTIFY/RESUME. A Redis failure during
   IDENTIFY or RESUME answers INVALID_SESSION – never a half set-up session.
 - Timeouts come from the `*/5 * * * * *` `@Cron` of `ConnectionRegistry`: heartbeats from memory, the identify

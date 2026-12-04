@@ -96,7 +96,7 @@ export class EventSubLimitService {
     /** Hourly (half past, apart from the cleanup), once across every instance: asks Twitch for every app's usage. */
     @Cron("0 30 * * * *")
     public async refreshUsages(): Promise<void> {
-        await this.lockService.tryRun(["jobs", "limit-check"], async (): Promise<void> => {
+        await this.lockService.tryRun(["job", "limit-check"], async (): Promise<void> => {
             for (const clientId of await this.appStore.getClientIds()) {
                 try {
                     // Silently skipped without a token – an inactive app has nothing to watch.

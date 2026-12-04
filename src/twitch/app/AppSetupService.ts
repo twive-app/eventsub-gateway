@@ -151,7 +151,7 @@ export class AppSetupService {
     ): SetupRun {
         let running: SetupRun | undefined = this.setupLocks.get(clientId);
         if (!running) {
-            running = this.lockService.run(["apps", clientId, "setup"], setup).finally((): void => {
+            running = this.lockService.run(["app", clientId, "setup"], setup).finally((): void => {
                 this.setupLocks.delete(clientId);
             });
             this.setupLocks.set(clientId, running);
