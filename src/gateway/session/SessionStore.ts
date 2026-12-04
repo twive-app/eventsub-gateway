@@ -8,7 +8,7 @@ import type {Logger} from "@core/logging/Logger.ts";
 import type {RedisClient} from "@core/redis/RedisClient.ts";
 import type {RedisClientTransaction} from "@core/redis/RedisClientTransaction.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
-import {GatewayProtocol, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
+import {GatewayProtocol, type GatewayPayload, type GatewayShard} from "@gateway/GatewayProtocol.ts";
 import type {ConnectionRef, ConnectionStore, PendingConnection} from "@gateway/connection/ConnectionStore.ts";
 import {SessionStoreScripts} from "@gateway/session/SessionStoreScripts.ts";
 import type {AppStore} from "@twitch/app/AppStore.ts";
@@ -21,11 +21,16 @@ const gatewaySessionSchema = z.object({
     connectionId: z.string().nullable(),
     // Null for sessions created before instances had ids.
     instanceId: z.string().nullable().default(null),
+    // An object, not [id, count]: the Lua scripts may rewrite the record and must not touch arrays.
+    shard: z.object({
+        id: z.number().int(),
+        count: z.number().int(),
+    }).nullable().default(null),
 });
 
 /**
- * A session: its app, event filter and the connection it is attached to (null = waiting for RESUME) – on the instance
- * `instanceId` (only meaningful while attached).
+ * A session: its app, event filter, shard (null = every channel) and the connection it is attached to (null = waiting
+ * for RESUME) – on the instance `instanceId` (only meaningful while attached).
  */
 export interface GatewaySessionData {
     sessionId: string;
@@ -34,6 +39,7 @@ export interface GatewaySessionData {
     createdAt: number;
     connectionId: string | null;
     instanceId: string | null;
+    shard: GatewayShard | null;
 }
 
 /** Session counts for /health. */
@@ -156,6 +162,7 @@ export class SessionStore {
         clientId: string,
         events: Set<string> | null,
         pending: PendingConnection,
+        shard: GatewayShard | null = null,
     ): Promise<GatewaySessionData> {
         const session: GatewaySessionData = {
             sessionId: crypto.randomUUID(),
@@ -165,6 +172,7 @@ export class SessionStore {
             connectionId: pending.connectionId,
             // IDENTIFY runs on the instance that has the socket.
             instanceId: this.instanceManager.instanceId,
+            shard,
         };
         const ttl: number = this.attachedTtlMs();
 
@@ -288,10 +296,16 @@ export class SessionStore {
     }
 
     /**
-     * Dispatches an event (data already serialized as JSON) to every session of an app; returns the connections to send
-     * it to.
+     * Dispatches an event (data already serialized as JSON) to every session of an app whose event filter and shard
+     * want it – the shard by the user id of the event's channel (null = no channel, shard 0); returns the connections
+     * to send it to.
      */
-    public async dispatch(clientId: string, eventName: string, dataJson: string): Promise<DispatchTarget[]> {
+    public async dispatch(
+        clientId: string,
+        eventName: string,
+        dataJson: string,
+        routingUserId: string | null = null,
+    ): Promise<DispatchTarget[]> {
         const sessionIds: string[] = await this.getSessionIds(clientId);
         if (sessionIds.length === 0) return [];
 
@@ -305,6 +319,8 @@ export class SessionStore {
             dataJson,
             sequenced ? "1" : "0",
             String(this.configManager.get().gateway.replayBufferSize),
+            // Only digits reach the script – anything else counts as no channel.
+            routingUserId !== null && /^\d{1,20}$/.test(routingUserId) ? routingUserId : "",
             ...sessionIds,
         ]);
 

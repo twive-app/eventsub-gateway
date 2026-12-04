@@ -2,8 +2,9 @@ import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from
 import {BeanManager} from "@core/bean/BeanManager.ts";
 import {InstanceManager} from "@core/instance/InstanceManager.ts";
 import {InstanceStore} from "@core/instance/InstanceStore.ts";
+import type {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {RedisPubSubClient} from "@core/redis/RedisPubSubClient.ts";
-import type {GatewayPayload} from "@gateway/GatewayProtocol.ts";
+import type {GatewayPayload, GatewayShard} from "@gateway/GatewayProtocol.ts";
 import type {LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
 import {ConnectionStore, type ClaimResult} from "@gateway/connection/ConnectionStore.ts";
 import {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
@@ -31,6 +32,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
     async function connect(
         connectionId: string,
         events: string[] | null = null,
+        shard: GatewayShard | null = null,
     ): Promise<Client & {session: GatewaySessionData}> {
         await connections.createPending(connectionId, "203.0.113.5");
         const claim: ClaimResult = await connections.claimPending(connectionId);
@@ -40,6 +42,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
             app,
             events ? new Set<string>(events) : null,
             claim.pending,
+            shard,
         );
         const client: Client = {
             received: [],
@@ -101,7 +104,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         const first: Client = await connect("c1");
         const second: Client = await connect("c2");
 
-        for (let i: number = 0; i < 50; i++) dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        for (let i: number = 0; i < 50; i++) dispatcher.dispatch(app, "CHANNEL_CHEER", {i}, null);
         await settle([first, second], 50);
 
         const expected: number[] = Array.from({length: 50}, (_: unknown, i: number): number => i + 1);
@@ -109,9 +112,31 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         expect(second.received).toEqual(expected);
     });
 
+    test("every shard gets the events of its channels live; an event of no connected shard counts as unrouted", async (): Promise<void> => {
+        const zero: Client = await connect("c1", null, {id: 0, count: 2});
+        const one: Client = await connect("c2", null, {id: 1, count: 2});
+        const metrics: MetricsRegistry = BeanManager.getBean<MetricsRegistry>("MetricsRegistry");
+        const unrouted: () => number = (): number => metrics.render([]).split("\n")
+            .filter((line: string): boolean => line.startsWith("eventsub_gateway_events_unrouted_total{event=\"CHANNEL_CHEER\"}"))
+            .reduce((sum: number, line: string): number => sum + Number(line.split(" ").pop()), 0);
+        const before: number = unrouted();
+
+        for (const channel of ["10", "11", "12", "13", "15"]) dispatcher.dispatch(app, "CHANNEL_CHEER", {channel}, channel);
+        await settle([zero, one], 2);
+
+        expect(zero.received).toEqual([1, 2]);
+        expect(one.received).toEqual([1, 2, 3]);
+
+        live.delete("c1");
+        await sessions.destroy(app, zero.connection.sessionId ?? "");
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, "20");
+        await Bun.sleep(50);
+        expect(unrouted()).toBe(before + 1);
+    });
+
     test("a connection only gets the events of its filter, numbered without gaps", async (): Promise<void> => {
         const cheers: Client = await connect("c1", ["CHANNEL_CHEER"]);
-        for (const event of ["CHANNEL_FOLLOW", "CHANNEL_CHEER", "CHANNEL_FOLLOW", "CHANNEL_CHEER"]) dispatcher.dispatch(app, event, {});
+        for (const event of ["CHANNEL_FOLLOW", "CHANNEL_CHEER", "CHANNEL_FOLLOW", "CHANNEL_CHEER"]) dispatcher.dispatch(app, event, {}, null);
         await settle([cheers], 2);
 
         expect(cheers.received).toEqual([1, 2]);
@@ -121,7 +146,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
         const client: Client & {session: GatewaySessionData} = await connect("c1");
         live.delete("c1");
 
-        for (let i: number = 0; i < 3; i++) dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        for (let i: number = 0; i < 3; i++) dispatcher.dispatch(app, "CHANNEL_CHEER", {i}, null);
         await Bun.sleep(50);
 
         expect(client.received).toEqual([]);
@@ -131,17 +156,17 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
 
     test("a gap – events dispatched while the connection was away – is filled from the buffer first", async (): Promise<void> => {
         const client: Client = await connect("c1");
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
         await settle([client], 1);
 
         // Events 2 and 3 arrive while the registry doesn't know the connection (e.g. during a RESUME).
         live.delete("c1");
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
         await Bun.sleep(50);
         live.set("c1", client);
 
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
         await settle([client], 4);
 
         expect(client.received).toEqual([1, 2, 3, 4]);
@@ -150,14 +175,14 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher against Redis", (): voi
     test("after a RESUME with replay nothing is sent twice", async (): Promise<void> => {
         const client: Client = await connect("c1");
         live.delete("c1");
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
         await Bun.sleep(50);
 
         // GatewayHandler.resume sent the replay 1–2 and set the sequence.
         client.connection.sequence = 2;
         live.set("c1", client);
-        dispatcher.dispatch(app, "CHANNEL_CHEER", {});
+        dispatcher.dispatch(app, "CHANNEL_CHEER", {}, null);
         await settle([client], 1);
 
         expect(client.received).toEqual([3]);
@@ -273,7 +298,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher across instances", (): 
         await sockets.instanceManager.register();
         const client: Client = await connect(sockets, "c1");
 
-        for (let i: number = 0; i < 20; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        for (let i: number = 0; i < 20; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i}, null);
         await settle(client, 20);
 
         expect(client.received).toEqual(Array.from({length: 20}, (_: unknown, i: number): number => i + 1));
@@ -286,7 +311,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher across instances", (): 
         await sockets.instanceManager.register();
         const remote: Client = await connect(sockets, "c2");
 
-        for (let i: number = 0; i < 5; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        for (let i: number = 0; i < 5; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i}, null);
         await settle(local, 5);
         await settle(remote, 5);
 
@@ -300,7 +325,7 @@ describe.skipIf(!TestRedis.available)("SessionDispatcher across instances", (): 
         const sockets: TestInstance = startInstance();
         const client: Client & {session: GatewaySessionData} = await connect(sockets, "c1");
 
-        for (let i: number = 0; i < 3; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i});
+        for (let i: number = 0; i < 3; i++) webhooks.dispatcher.dispatch(app, "CHANNEL_CHEER", {i}, null);
         await Bun.sleep(50);
         expect(client.received).toEqual([]);
 

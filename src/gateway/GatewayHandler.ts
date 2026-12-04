@@ -14,6 +14,7 @@ import {
     type GatewayReadyData,
     type GatewayResumeData,
     type GatewayResumedData,
+    type GatewayShard,
 } from "@gateway/GatewayProtocol.ts";
 import type {ConnectionAuthService} from "@gateway/connection/ConnectionAuthService.ts";
 import type {ConnectionRegistry, LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
@@ -121,8 +122,20 @@ export class GatewayHandler {
             subscriptionTypes = [...new Set<string>(types as string[])].sort();
         }
 
+        let shard: GatewayShard | null = null;
+        if (data.shard) {
+            const [id, count]: [number, number] = data.shard;
+            if (count < 1 || count > GatewayProtocol.maxShardCount || id < 0 || id >= count) {
+                return this.connectionRegistry.close(connection, GatewayCloseCode.InvalidShard, `Invalid shard [${id}, ${count}]: needs 0 ≤ id < count ≤ ${GatewayProtocol.maxShardCount}`);
+            }
+            shard = {
+                id,
+                count,
+            };
+        }
+
         await this.connectionAuthService.whileAuthenticating(connection, (): Promise<void> =>
-            this.runIdentify(connection, data, events, subscriptionTypes),
+            this.runIdentify(connection, data, events, subscriptionTypes, shard),
         );
     }
 
@@ -132,6 +145,7 @@ export class GatewayHandler {
         data: GatewayIdentifyData,
         events: Set<string> | null,
         subscriptionTypes: string[] | null | undefined,
+        shard: GatewayShard | null,
     ): Promise<void> {
         // Claim the pending connection so a second IDENTIFY/RESUME on it can't run in parallel.
         const pending: PendingConnection | null = await this.connectionAuthService.claimPending(
@@ -189,8 +203,12 @@ export class GatewayHandler {
                 return this.connectionRegistry.sendInvalidSession(connection, false, "Could not set up EventSub for this application, try again later");
             }
 
-            const authorizedUserIds: string[] = await this.appStore.getAuthorizedUsers(app.clientId);
-            const session: GatewaySessionData = await this.sessionStore.create(app.clientId, events, pending);
+            // A shard only learns the users of its own channels.
+            const authorizedUserIds: string[] = (await this.appStore.getAuthorizedUsers(app.clientId))
+                .filter((userId: string): boolean =>
+                    !shard || GatewayProtocol.shardOf(userId, shard.count) === shard.id,
+                );
+            const session: GatewaySessionData = await this.sessionStore.create(app.clientId, events, pending, shard);
 
             // The client left while the setup ran – drop the session right away.
             if (!this.connectionRegistry.isOpen(connection)) {
@@ -218,6 +236,7 @@ export class GatewayHandler {
                 },
                 authorizedUserIds,
                 events: session.events,
+                shard: shard ? [shard.id, shard.count] : null,
             }, GatewayDispatchEvent.Ready);
             this.connectionRegistry.send(connection, ready);
 
@@ -228,6 +247,7 @@ export class GatewayHandler {
                 id: session.sessionId,
                 app: app.clientId,
                 conn: connection.connectionId,
+                ...shard ? {shard: `${shard.id}/${shard.count}`} : {},
             });
         } catch (error) {
             await this.connectionAuthService.handleAuthenticationError(

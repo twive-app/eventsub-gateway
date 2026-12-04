@@ -39,4 +39,15 @@ describe("EventSubSubscriptionHelper", (): void => {
         expect(EventSubSubscriptionHelper.isOnConduit(sub, null)).toBe(false);
         expect(EventSubSubscriptionHelper.isOnConduit({transport: {method: "webhook", callback: "https://example.com"}}, "conduit-1")).toBe(false);
     });
+
+    test("getRoutingUserId: the channel of the condition, the user of an authorization event, null without one", (): void => {
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "channel.follow", condition: {broadcaster_user_id: "1", moderator_user_id: "2"}})).toBe("1");
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "user.update", condition: {user_id: "3"}})).toBe("3");
+        // A raid has both channels in the event – the condition says which one was subscribed.
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "channel.raid", condition: {from_broadcaster_user_id: "", to_broadcaster_user_id: "4"}})).toBe("4");
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "channel.raid", condition: {from_broadcaster_user_id: "5", to_broadcaster_user_id: ""}})).toBe("5");
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "user.authorization.grant", condition: {client_id: "abc"}}, {user_id: "6"})).toBe("6");
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "user.authorization.revoke", condition: {client_id: "abc"}})).toBeNull();
+        expect(EventSubSubscriptionHelper.getRoutingUserId({type: "drop.entitlement.grant", condition: {organization_id: "org"}})).toBeNull();
+    });
 });

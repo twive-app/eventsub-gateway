@@ -4,7 +4,7 @@ import {InstanceStore} from "@core/instance/InstanceStore.ts";
 import {LockService} from "@core/lock/LockService.ts";
 import {LockStore} from "@core/lock/LockStore.ts";
 import {RedisKeys} from "@core/redis/RedisKeys.ts";
-import {GatewayProtocol, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
+import {GatewayProtocol, type GatewayPayload, type GatewayShard} from "@gateway/GatewayProtocol.ts";
 import {ConnectionStore, type ClaimResult, type PendingConnection} from "@gateway/connection/ConnectionStore.ts";
 import {SessionStore, type AttachedSession, type DispatchTarget, type GatewaySessionData} from "@gateway/session/SessionStore.ts";
 import {provideBean} from "../../../helpers.ts";
@@ -30,8 +30,12 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
     }
 
     /** A session identified on this connection. */
-    async function identified(connectionId: string, events: string[] | null = null): Promise<GatewaySessionData> {
-        return await sessions.create(app, events ? new Set<string>(events) : null, await claimed(connectionId));
+    async function identified(
+        connectionId: string,
+        events: string[] | null = null,
+        shard: GatewayShard | null = null,
+    ): Promise<GatewaySessionData> {
+        return await sessions.create(app, events ? new Set<string>(events) : null, await claimed(connectionId), shard);
     }
 
     /** The replay buffer as stored. */
@@ -40,9 +44,13 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
         return raw.map((entry: string): GatewayPayload => JSON.parse(entry) as GatewayPayload);
     }
 
-    /** Dispatches an event and returns session → sequence number of every target. */
-    async function dispatch(eventName: string, data: unknown = {}): Promise<Record<string, number | null>> {
-        const targets: DispatchTarget[] = await sessions.dispatch(app, eventName, JSON.stringify(data));
+    /** Dispatches an event (of the channel routingUserId) and returns session → sequence number of every target. */
+    async function dispatch(
+        eventName: string,
+        data: unknown = {},
+        routingUserId: string | null = null,
+    ): Promise<Record<string, number | null>> {
+        const targets: DispatchTarget[] = await sessions.dispatch(app, eventName, JSON.stringify(data), routingUserId);
         return Object.fromEntries(
             targets.map((target: DispatchTarget): [string, number | null] => [target.sessionId, target.sequence]),
         );
@@ -87,6 +95,36 @@ describe.skipIf(!TestRedis.available)("SessionStore against Redis", (): void => 
 
         expect(await redis.exists(RedisKeys.pendingConnection("c1"))).toBe(false);
         expect(await redis.json(RedisKeys.apps.connection(app, "c1"))).toMatchObject({connectionId: "c1", sessionId: session.sessionId});
+    });
+
+    test("dispatch with shards: a channel reaches only its shard, an unsharded session gets everything", async (): Promise<void> => {
+        const zero: GatewaySessionData = await identified("c1", null, {id: 0, count: 3});
+        const one: GatewaySessionData = await identified("c2", null, {id: 1, count: 3});
+        const all: GatewaySessionData = await identified("c3");
+
+        // 12826 % 3 = 1, 141981765 % 3 = 0
+        expect(await dispatch("CHANNEL_CHEER", {}, "12826")).toEqual({[one.sessionId]: 1, [all.sessionId]: 1});
+        expect(await dispatch("CHANNEL_CHEER", {}, "141981765")).toEqual({[zero.sessionId]: 1, [all.sessionId]: 2});
+        // 141981764 % 3 = 2 – no session has shard 2, only the unsharded one gets it.
+        expect(await dispatch("CHANNEL_CHEER", {}, "141981764")).toEqual({[all.sessionId]: 3});
+        // No channel → shard 0.
+        expect(await dispatch("DROP_ENTITLEMENT_GRANT")).toEqual({[zero.sessionId]: 2, [all.sessionId]: 4});
+        // READY/RESUMED never pass through a shard.
+        expect(Object.keys(await dispatch("RESUMED", {}, "12826")).sort()).toEqual([zero.sessionId, one.sessionId, all.sessionId].sort());
+
+        expect(await buffer(one.sessionId)).toHaveLength(1);
+        expect(await redis.json(RedisKeys.apps.session(app, one.sessionId))).toMatchObject({shard: {id: 1, count: 3}});
+    });
+
+    test("dispatch with shards: user ids beyond 2^53, shards and the event filter together, several shard counts", async (): Promise<void> => {
+        const big: GatewaySessionData = await identified("c1", null, {id: Number(18446744073709551615n % 7n), count: 7});
+        const cheersOfOne: GatewaySessionData = await identified("c2", ["CHANNEL_CHEER"], {id: 1, count: 2});
+        const sixOfOne: GatewaySessionData = await identified("c3", null, {id: 1, count: 6});
+
+        // 2^64 - 1 % 7 = 1 (big), % 2 = 1 (but cheersOfOne only wants cheers), % 6 = 3 (not sixOfOne).
+        expect(await dispatch("CHANNEL_FOLLOW", {}, "18446744073709551615")).toEqual({[big.sessionId]: 1});
+        // 7 % 2 = 1 and 7 % 6 = 1 – both counts at once, as while changing the number of shards; 7 % 7 = 0.
+        expect(await dispatch("CHANNEL_CHEER", {}, "7")).toEqual({[cheersOfOne.sessionId]: 1, [sixOfOne.sessionId]: 1});
     });
 
     test("dispatch: own sequence numbers per session, the event filter and the replay buffer", async (): Promise<void> => {

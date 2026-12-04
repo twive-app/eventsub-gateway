@@ -3,7 +3,7 @@ import {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {GatewayHandler} from "@gateway/GatewayHandler.ts";
 import {ConnectionAuthService} from "@gateway/connection/ConnectionAuthService.ts";
-import {GatewayCloseCode, GatewayOpCode, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
+import {GatewayCloseCode, GatewayOpCode, type GatewayPayload, type GatewayShard} from "@gateway/GatewayProtocol.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import type {LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
@@ -54,6 +54,7 @@ let replaced: string[];
 let storedTypes: (string[] | null | undefined)[];
 let metrics: MetricsRegistry;
 let caughtUp: string[];
+let createdShards: (GatewayShard | null)[];
 
 /** A new open connection of `address`. */
 function connect(connectionId: string = "c1"): TestConnection {
@@ -121,9 +122,15 @@ function wire(env: Record<string, string> = {}): void {
         heartbeat: async (): Promise<number | null> => sequence,
     });
     provideBean("sessionStore", {
-        create: async (id: string, events: Set<string> | null): Promise<GatewaySessionData> => {
+        create: async (
+            id: string,
+            events: Set<string> | null,
+            _pending: unknown,
+            shard: GatewayShard | null = null,
+        ): Promise<GatewaySessionData> => {
             onSessionCreated();
-            return {sessionId, clientId: id, events: events ? [...events] : null, createdAt: 0, connectionId: "c1", instanceId: "instance-1"};
+            createdShards.push(shard);
+            return {sessionId, clientId: id, events: events ? [...events] : null, createdAt: 0, connectionId: "c1", instanceId: "instance-1", shard};
         },
         getSequence: async (): Promise<number | null> => sequence,
         attach: async (): Promise<AttachedSession | null> => attached,
@@ -157,7 +164,7 @@ function wire(env: Record<string, string> = {}): void {
         },
         setupApplication: async (): Promise<App | null> => setupResult,
     });
-    provideBean("appStore", {getAuthorizedUsers: async (): Promise<string[]> => ["111", "222"]});
+    provideBean("appStore", {getAuthorizedUsers: async (): Promise<string[]> => ["111", "222", "333"]});
     provideBean("eventSubScopeService", {isCreatedForAuthorizedUsers: (type: string): boolean => type !== "channel.raid"});
     provideBean("connectionAuthService", new ConnectionAuthService());
     handler = new GatewayHandler();
@@ -178,6 +185,7 @@ beforeEach((): void => {
     abandoned = 0;
     replaced = [];
     storedTypes = [];
+    createdShards = [];
     wire();
 });
 
@@ -192,8 +200,9 @@ describe("GatewayHandler IDENTIFY", (): void => {
         expect(client.sent[0].d).toMatchObject({
             sessionId,
             application: {clientId, conduitId: "conduit-1", accessToken: "token-1"},
-            authorizedUserIds: ["111", "222"],
+            authorizedUserIds: ["111", "222", "333"],
             events: ["CHANNEL_CHEER"],
+            shard: null,
         });
         expect(client.connection.clientId).toBe(clientId);
         expect(client.connection.sessionId).toBe(sessionId);
@@ -314,6 +323,37 @@ describe("GatewayHandler IDENTIFY", (): void => {
 
         expect(client.closed).toBeNull();
         expect(client.invalidSessions).toEqual(["Service temporarily unavailable, try again later"]);
+    });
+});
+
+describe("GatewayHandler IDENTIFY with a shard", (): void => {
+    test("READY has the shard and only the users of its channels (user id % count)", async (): Promise<void> => {
+        const client: TestConnection = connect();
+        await handler.identify(client.connection, {clientId, clientSecret: "secret", shard: [0, 3]});
+
+        expect(client.closed).toBeNull();
+        expect(client.sent[0].d).toMatchObject({authorizedUserIds: ["111", "222", "333"], shard: [0, 3]});
+        expect(createdShards).toEqual([{id: 0, count: 3}]);
+
+        const other: TestConnection = connect();
+        await handler.identify(other.connection, {clientId, clientSecret: "secret", shard: [1, 2]});
+        // 111 and 333 are odd, 222 is even.
+        expect(other.sent[0].d).toMatchObject({authorizedUserIds: ["111", "333"], shard: [1, 2]});
+    });
+
+    test.each([
+        ["an id beyond the count", [3, 3]],
+        ["a negative id", [-1, 3]],
+        ["no shards", [0, 0]],
+        ["more than 256 shards", [0, 257]],
+    ])("%s closes the connection with 4013 before anything is checked", async (_name: string, shard: number[]): Promise<void> => {
+        const client: TestConnection = connect();
+        await handler.identify(client.connection, {clientId, clientSecret: "secret", shard: shard as [number, number]});
+
+        expect(client.closed?.code).toBe(GatewayCloseCode.InvalidShard);
+        expect(client.closed?.reason).toContain(`Invalid shard [${shard.join(", ")}]`);
+        expect(credentialRequests).toBe(0);
+        expect(createdShards).toEqual([]);
     });
 });
 

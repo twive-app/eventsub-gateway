@@ -117,6 +117,7 @@ export class EventSubSubscriptionManager {
                     clientId,
                     GatewayDispatchEvent.SubscriptionFailed,
                     this.describeFailure(sub, error),
+                    EventSubSubscriptionHelper.getRoutingUserId(sub),
                 );
             }
         }

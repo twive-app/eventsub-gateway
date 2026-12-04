@@ -28,6 +28,7 @@ export enum GatewayCloseCode {
     InvalidEvents = 4010,
     SessionReplaced = 4011,
     ReconnectRequested = 4012,
+    InvalidShard = 4013,
 }
 
 /** Dispatch events of the gateway itself – every EventSub type is dispatched as well. */
@@ -58,6 +59,12 @@ export interface GatewayInvalidSessionData {
     message: string;
 }
 
+/** The part of an application's channels a session gets: channel user id % count == id (IDENTIFY `shard`). */
+export interface GatewayShard {
+    id: number;
+    count: number;
+}
+
 /** READY: the new session and everything about the application. */
 export interface GatewayReadyData {
     v: number;
@@ -70,8 +77,11 @@ export interface GatewayReadyData {
         // The EventSub types the gateway creates for authorized users, null = everything the scopes allow.
         subscriptionTypes: string[] | null;
     };
+    // Only the users of the session's shard.
     authorizedUserIds: string[];
     events: string[] | null;
+    // [id, count] as sent in IDENTIFY, null = every channel.
+    shard: [number, number] | null;
 }
 
 /** RESUMED: the resumed session, how many events were replayed and the current app access token. */
@@ -96,12 +106,14 @@ const credentialsSchema = {
     clientSecret: z.string().min(1).max(128),
 } satisfies z.ZodRawShape;
 
-/** IDENTIFY: credentials, optional bot user and event filter. */
+/** IDENTIFY: credentials, optional bot user, event filter and shard. */
 export const gatewayIdentifySchema = z.object({
     ...credentialsSchema,
     botUserId: z.string().regex(/^\d{1,20}$/).nullable().optional(),
     events: z.array(z.string().min(1).max(100)).max(250).optional(),
     subscriptionTypes: z.array(z.string().min(1).max(100)).max(250).nullable().optional(),
+    // [id, count] – the range is checked by GatewayHandler (4013 instead of a decode error).
+    shard: z.tuple([z.number().int(), z.number().int()]).optional(),
 });
 
 /** RESUME: credentials, the session and the last sequence number the client received. */
@@ -133,6 +145,15 @@ function toSubscriptionType(name: string): string | null {
     return subscriptionTypesByName.get(toDispatchEventName(name)) ?? null;
 }
 
+/**
+ * The shard of a channel: its user id modulo the shard count (as BigInt – user ids may exceed 2^53). Without a user id
+ * – an event that belongs to no channel – shard 0.
+ */
+function shardOf(userId: string | null, shardCount: number): number {
+    if (userId === null || !/^\d{1,20}$/.test(userId)) return 0;
+    return Number(BigInt(userId) % BigInt(shardCount));
+}
+
 /** A frame with all four fields. */
 function createPayload<D>(
     op: GatewayOpCode,
@@ -154,6 +175,8 @@ function serializeDispatch(eventName: string, dataJson: string, sequence: number
 /** Constants and helpers of the gateway protocol. */
 export const GatewayProtocol = {
     version: 1,
+    // Highest shard count of IDENTIFY.
+    maxShardCount: 256,
     // A close with one of these ends the session, every other close keeps it resumable.
     sessionInvalidatingCloseCodes: new Set<number>([
         1000,
@@ -162,6 +185,7 @@ export const GatewayProtocol = {
         GatewayCloseCode.InvalidSequence,
         GatewayCloseCode.InvalidApiVersion,
         GatewayCloseCode.InvalidEvents,
+        GatewayCloseCode.InvalidShard,
     ]),
     // Not sequenced, never buffered and never filtered.
     lifecycleEvents: new Set<string>([
@@ -179,6 +203,7 @@ export const GatewayProtocol = {
     heartbeatAckFrame: JSON.stringify(createPayload(GatewayOpCode.HeartbeatAck)),
     toDispatchEventName,
     toSubscriptionType,
+    shardOf,
     createPayload,
     serializeDispatch,
 } as const;

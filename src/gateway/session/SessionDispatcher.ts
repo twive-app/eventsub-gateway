@@ -47,8 +47,12 @@ export class SessionDispatcher {
     @Autowired()
     private instanceManager!: InstanceManager;
 
-    /** Dispatches an event to every session of an app; sessions without a live connection only buffer it. */
-    public dispatch(appClientId: string, eventName: string, data: unknown): void {
+    /**
+     * Dispatches an event to every session of an app whose event filter and shard want it; sessions without a live
+     * connection only buffer it. `routingUserId` is the user id of the channel the event belongs to – it picks the
+     * shard (`GatewayProtocol.shardOf`); null for an event of no channel, which goes to shard 0.
+     */
+    public dispatch(appClientId: string, eventName: string, data: unknown, routingUserId: string | null): void {
         // Serialized once – each connection only gets its own sequence number spliced in.
         const dataJson: string = JSON.stringify(data ?? null);
         // Event names come from Twitch's subscription types and the gateway itself – a fixed set.
@@ -56,7 +60,17 @@ export class SessionDispatcher {
             event: eventName,
         });
 
-        this.sessionStore.dispatch(appClientId, eventName, dataJson).then((targets: DispatchTarget[]): void => {
+        this.sessionStore.dispatch(
+            appClientId,
+            eventName,
+            dataJson,
+            routingUserId,
+        ).then((targets: DispatchTarget[]): void => {
+            // No session, or none whose filter or shard wants it – e.g. a shard that isn't connected.
+            if (targets.length === 0) this.metricsRegistry.increment("events_unrouted", "Events of an application that no session received (no session, or none whose event filter or shard matches), by event", {
+                event: eventName,
+            });
+
             let live: number = 0;
             // Instance id → the targets whose socket is there.
             const remote: Map<string, RelayedTarget[]> = new Map<string, RelayedTarget[]>();

@@ -169,7 +169,7 @@ A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test
 - Value imports inside a feature are fine as long as they create no cycle (`ConnectionStore` uses
   `SessionStore.attachedTtlMs()`).
 - Redis only in `…Store` beans, Twitch HTTP only in `TwitchClient`, `process.env` only in `ConfigManager`.
-- Events reach clients only through `sessionDispatcher.dispatch(clientId, eventName, data)`.
+- Events reach clients only through `sessionDispatcher.dispatch(clientId, eventName, data, routingUserId)`.
 
 ## Where does new code go?
 

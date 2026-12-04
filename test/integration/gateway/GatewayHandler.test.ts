@@ -59,7 +59,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
         const original: (...args: unknown[]) => Promise<unknown> = target[method].bind(sessions);
         target[method] = async (...args: unknown[]): Promise<unknown> => {
             const result: unknown = await original(...args);
-            dispatcher.dispatch(app.clientId, "CHANNEL_CHEER", {bits: 100});
+            dispatcher.dispatch(app.clientId, "CHANNEL_CHEER", {bits: 100}, null);
             await Bun.sleep(20);
             return result;
         };
@@ -155,7 +155,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
 
     test("an event dispatched while RESUME attaches the session arrives right after RESUMED – once", async (): Promise<void> => {
         const session: GatewaySessionData = await detachedSession();
-        dispatcher.dispatch(app.clientId, "CHANNEL_FOLLOW", {});
+        dispatcher.dispatch(app.clientId, "CHANNEL_FOLLOW", {}, null);
         await settle();
 
         dispatchAfter("attach");
@@ -165,7 +165,7 @@ describe.skipIf(!TestRedis.available)("GatewayHandler against Redis", (): void =
         // 1 from the replay, 2 caught up after RESUMED – without waiting for another event.
         expect(socket.summary()).toEqual(["CHANNEL_FOLLOW#1", "RESUMED#-", "CHANNEL_CHEER#2"]);
 
-        dispatcher.dispatch(app.clientId, "CHANNEL_FOLLOW", {});
+        dispatcher.dispatch(app.clientId, "CHANNEL_FOLLOW", {}, null);
         await settle();
         expect(socket.summary()).toEqual(["CHANNEL_FOLLOW#1", "RESUMED#-", "CHANNEL_CHEER#2", "CHANNEL_FOLLOW#3"]);
     });

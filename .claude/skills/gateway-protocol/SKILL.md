@@ -1,6 +1,6 @@
 ---
 name: gateway-protocol
-description: The WebSocket protocol of the EventSub Gateway and its implementation – frame format, opcodes, close codes 4000–4012, IDENTIFY and READY, RESUME and the replay buffer, sequence numbers, heartbeats, RECONNECT, INVALID_SESSION, gateway events (USER_SUBSCRIBED, SUBSCRIPTION_FAILED, SUBSCRIPTION_REVOKED), the session invariants and how to change the protocol without breaking clients. Use when touching src/gateway/, docs/GATEWAY.md or the example client, or when answering how clients connect.
+description: The WebSocket protocol of the EventSub Gateway and its implementation – frame format, opcodes, close codes 4000–4013, IDENTIFY and READY, sharding, RESUME and the replay buffer, sequence numbers, heartbeats, RECONNECT, INVALID_SESSION, gateway events (USER_SUBSCRIBED, SUBSCRIPTION_FAILED, SUBSCRIPTION_REVOKED), the session invariants and how to change the protocol without breaking clients. Use when touching src/gateway/, docs/GATEWAY.md or the example client, or when answering how clients connect.
 ---
 
 # Gateway protocol
@@ -49,9 +49,9 @@ Close codes (`GatewayCloseCode`):
 | 4003 | not authenticated (no IDENTIFY in time)             | 4010 | invalid `events` / `subscriptionTypes`                |
 | 4004 | authentication failed (also an unknown `botUserId`) | 4011 | session resumed on another connection                 |
 | 4005 | already authenticated                               | 4012 | reconnect requested (token renewal)                   |
-| 4006 | invalid sequence                                    |      |                                                       |
+| 4006 | invalid sequence                                    | 4013 | invalid `shard`                                       |
 
-`sessionInvalidatingCloseCodes` (1000, 1001, 4004, 4006, 4009, 4010) end the session; every other close keeps it
+`sessionInvalidatingCloseCodes` (1000, 1001, 4004, 4006, 4009, 4010, 4013) end the session; every other close keeps it
 resumable for `GATEWAY_RESUME_TIMEOUT`.
 
 ## IDENTIFY and READY
@@ -60,10 +60,12 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   (filter of this session) and `subscriptionTypes` (per application: only these types are subscribed for authorized
   users; missing = keep, `null` = all). Both lists accept dispatch names or EventSub types; `subscriptionTypes` are
   stored as sorted EventSub types, and a type the gateway never creates for users closes with 4010. The last IDENTIFY
-  of an app wins.
+  of an app wins. Optional `shard` `[id, count]` (`0 ≤ id < count ≤ GatewayProtocol.maxShardCount`, else 4013 before
+  the credentials are checked), stored in the session as `{id, count}` – an object, the Lua scripts must not touch
+  arrays.
 - READY `{v, sessionId, application: {clientId, botUserId, conduitId, accessToken, subscriptionTypes},
-  authorizedUserIds, events}`; RESUMED `{sessionId, replayed, accessToken}` – both hand the current app access token
-  to the client.
+  authorizedUserIds, events, shard}` – with a shard, `authorizedUserIds` only of its channels; RESUMED
+  `{sessionId, replayed, accessToken}` – both hand the current app access token to the client.
 - Credentials (`AppAuthenticator.getCredentials()`): `valid`; `invalid` (Twitch 400/401/403) → 4004, counted by
   `AppAuthFailureLimiter` on every instance together – beyond `GATEWAY_AUTH_FAILURE_LIMIT` the address gets 4007;
   `unavailable` (network, timeout, 429, 5xx) → INVALID_SESSION "Twitch is unavailable, try again later", not counted –
@@ -78,10 +80,17 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
 - Every EventSub type is dispatched as `GatewayProtocol.toDispatchEventName(type)` (`channel.chat.message` →
   `CHANNEL_CHAT_MESSAGE`) with Twitch's `event` object unchanged as `d`.
 - `dispatchEventNames` is what a client may put into `events`: every EventSub type plus the three gateway events.
+- **Every `sessionDispatcher.dispatch()` names the channel of the event** (`routingUserId`, null = no channel →
+  shard 0): Twitch events by `EventSubSubscriptionHelper.getRoutingUserId(subscription, event)` (the condition's
+  broadcaster/user, a raid's `to_`/`from_`, the event's `user_id` for authorization grant/revoke), gateway events by
+  their user. `GatewayProtocol.shardOf(userId, count)` = user id % count (BigInt) is public API – docs/GATEWAY.md →
+  Sharding documents it for clients, never change it. The dispatch script computes the same remainder digit by digit
+  (Lua numbers can't hold every id). An event no session took counts as `events_unrouted`.
 
 ## Session invariants – keep them
 
-- A session belongs to one application; every session of an app gets its events, filtered by its `events`.
+- A session belongs to one application; every session of an app gets its events, filtered by its `events` and – if it
+  has one – its shard. READY/RESUMED pass no filter and no shard.
 - Session and connection state lives in Redis, nothing is mirrored in memory – a restarted process continues from
   Redis.
 - `seq` is per session, starts at 1, changes only by `INCR` in the dispatch script and only for sequenced events.

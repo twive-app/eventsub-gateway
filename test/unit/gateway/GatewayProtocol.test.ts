@@ -64,4 +64,21 @@ describe("GatewayProtocol", (): void => {
         expect(gatewayResumeSchema.safeParse({...valid, sessionId: "not-a-uuid"}).success).toBe(false);
         expect(gatewayResumeSchema.safeParse({...valid, seq: -1}).success).toBe(false);
     });
+
+    test("shardOf is the user id modulo the shard count – exact for ids beyond 2^53, shard 0 without a user", (): void => {
+        expect(GatewayProtocol.shardOf("141981764", 3)).toBe(2);
+        expect(GatewayProtocol.shardOf("12826", 3)).toBe(1);
+        expect(GatewayProtocol.shardOf("12826", 1)).toBe(0);
+        // 2^64 - 1 – a Number would round it.
+        expect(GatewayProtocol.shardOf("18446744073709551615", 7)).toBe(Number(18446744073709551615n % 7n));
+        expect(GatewayProtocol.shardOf(null, 5)).toBe(0);
+        expect(GatewayProtocol.shardOf("abc", 5)).toBe(0);
+    });
+
+    test("IDENTIFY takes the shard as [id, count] of integers – the range is the handler's business", (): void => {
+        expect(gatewayIdentifySchema.safeParse({clientId: "abc", clientSecret: "s", shard: [1, 3]}).success).toBe(true);
+        expect(gatewayIdentifySchema.safeParse({clientId: "abc", clientSecret: "s", shard: [5, 3]}).success).toBe(true);
+        expect(gatewayIdentifySchema.safeParse({clientId: "abc", clientSecret: "s", shard: [1]}).success).toBe(false);
+        expect(gatewayIdentifySchema.safeParse({clientId: "abc", clientSecret: "s", shard: [1.5, 3]}).success).toBe(false);
+    });
 });

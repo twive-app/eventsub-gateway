@@ -67,6 +67,26 @@ export class EventSubSubscriptionHelper {
         return null;
     }
 
+    /**
+     * The user whose channel an event of this subscription belongs to – it picks the session's shard. The condition
+     * names it (a raid has two channels in the event, the condition says which one was subscribed); the
+     * authorization grant/revoke conditions only have the client id, so their event's user_id. Null for events of no
+     * channel (shard 0).
+     */
+    public static getRoutingUserId(sub: {type: string; condition: object}, event?: unknown): string | null {
+        if (sub.type === EventSubSubscriptionType.UserAuthorizationGrant
+            || sub.type === EventSubSubscriptionType.UserAuthorizationRevoke
+        ) {
+            const userId: unknown = (event as {user_id?: unknown} | null | undefined)?.user_id;
+            return typeof userId === "string" ? userId : null;
+        }
+        // A raid from a channel – the user of no subscription of the gateway's own, but still its channel.
+        const condition: {from_broadcaster_user_id?: unknown} = sub.condition as {from_broadcaster_user_id?: unknown};
+        const fromBroadcaster: unknown = condition.from_broadcaster_user_id;
+        return EventSubSubscriptionHelper.getConditionUserId(sub)
+            ?? (typeof fromBroadcaster === "string" && fromBroadcaster !== "" ? fromBroadcaster : null);
+    }
+
     /** Whether a user id is in any condition field – what Twitch's user_id filter matches. */
     public static hasConditionUser(sub: {condition: object}, userId: string): boolean {
         return Object.values(sub.condition).includes(userId);

@@ -406,7 +406,7 @@ export class EventSubUserSubscriptionManager {
             events: eventsOf([...outcome.existing, ...outcome.subscribed]),
             failed: eventsOf(outcome.failed),
         };
-        this.sessionDispatcher.dispatch(clientId, GatewayDispatchEvent.UserSubscribed, data);
+        this.sessionDispatcher.dispatch(clientId, GatewayDispatchEvent.UserSubscribed, data, userId);
     }
 
     /** Stores authorized users; a Redis failure is only logged (the conduit still knows them). */

@@ -2,18 +2,28 @@ import {GatewayOpCode} from "@gateway/GatewayProtocol.ts";
 
 // The Lua scripts of SessionStore – each runs atomically in Redis; every key is passed in KEYS, never built inside.
 
-// Fans one event out to every session of an app: filter, sequence number and replay buffer, atomically. Returns
-// session id, connection id ("" if detached), instance id ("" if unknown) and sequence number per session.
+// Fans one event out to every session of an app: filter, shard, sequence number and replay buffer, atomically. ARGV[5]
+// is the user id of the event's channel ("" = none, shard 0) – its remainder is computed digit by digit, Lua numbers
+// can't hold every 20-digit id exactly. Returns session id, connection id ("" if detached), instance id ("" if
+// unknown) and sequence number per session.
 const dispatch: string = `
 local results = {}
 local sequenced = ARGV[3] == "1"
 local bufferSize = tonumber(ARGV[4])
+local routingUserId = ARGV[5]
 local count = (#KEYS - 1) / 3
+local function shardOf(shardCount)
+    local remainder = 0
+    for i = 1, #routingUserId do
+        remainder = (remainder * 10 + string.byte(routingUserId, i) - 48) % shardCount
+    end
+    return remainder
+end
 local payloadHead = '{"op":${GatewayOpCode.Dispatch},"d":' .. ARGV[2] .. ',"s":'
 local payloadTail = ',"t":' .. cjson.encode(ARGV[1]) .. '}'
 for i = 1, count do
     local session, seqKey, bufferKey = KEYS[i * 3 - 1], KEYS[i * 3], KEYS[i * 3 + 1]
-    local sessionId = ARGV[4 + i]
+    local sessionId = ARGV[5 + i]
     local raw = redis.call("GET", session)
     if not raw then
         -- the session expired: drop it from the index
@@ -25,6 +35,11 @@ for i = 1, count do
             for _, event in ipairs(data.events) do
                 if event == ARGV[1] then wants = true break end
             end
+        end
+        -- a sharded session only gets the channels of its shard (READY and RESUMED go to every session)
+        local shard = data.shard
+        if wants and sequenced and shard ~= nil and shard ~= cjson.null then
+            wants = shardOf(shard.count) == shard.id
         end
         if wants then
             local seq = 0

@@ -70,6 +70,7 @@ export class EventSubMessageHandler {
             clientId,
             GatewayProtocol.toDispatchEventName(notification.subscription.type),
             notification.event,
+            EventSubSubscriptionHelper.getRoutingUserId(notification.subscription, notification.event),
         );
 
         switch (notification.subscription.type) {
@@ -103,7 +104,7 @@ export class EventSubMessageHandler {
             version: subscription.version,
             status: subscription.status,
             condition: subscription.condition,
-        });
+        }, EventSubSubscriptionHelper.getRoutingUserId(subscription));
 
         try {
             await this.eventSubPublicSubscriptionManager.forgetPublicSubscription(clientId, subscription);
