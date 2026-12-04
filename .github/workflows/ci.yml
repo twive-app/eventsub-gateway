@@ -135,7 +135,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: bunx commitlint --from "$BASE" --to "$HEAD" --verbose
 
-  # Only changes to the code or the build need the binaries – documentation-only pushes and pull requests skip them.
+  # Only changes to the code or the build need the binaries and the compose test – documentation-only pushes and pull
+  # requests skip them.
   changes:
     name: Detect code changes
 
@@ -145,6 +146,7 @@ jobs:
 
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      compose: ${{ steps.diff.outputs.compose }}
 
     steps:
       - name: Checkout repository
@@ -169,6 +171,7 @@ jobs:
             *)
               echo "Started by $EVENT_NAME, building"
               echo "code=true" >> "$GITHUB_OUTPUT"
+              echo "compose=true" >> "$GITHUB_OUTPUT"
               exit 0
               ;;
           esac
@@ -177,6 +180,7 @@ jobs:
           if ! files=$(git diff --name-only "$range" 2>/dev/null); then
             echo "No usable base for $range, building"
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "compose=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -187,6 +191,12 @@ jobs:
           else
             echo "No code changes, the binaries are skipped"
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(src/|package\.json$|bun\.lock$|Dockerfile$|\.dockerignore$|compose\.yml$|Caddyfile$|\.github/workflows/ci\.yml$)' <<<"$files"; then
+            echo "compose=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes to the image or compose.yml, the compose test is skipped"
+            echo "compose=false" >> "$GITHUB_OUTPUT"
           fi
 
   binary:
@@ -280,12 +290,129 @@ jobs:
           path: dist/eventsub-gateway-linux-${{ matrix.arch }}
           retention-days: 7
 
-  # The one check to require in the branch rulesets: green when both binaries built or the build was not needed,
-  # red when a build failed or was canceled.
+  # compose.yml as operators run it: the image built from this checkout, two gateway instances behind the Caddy load
+  # balancer, the bundled Redis – healthy, reachable through Caddy, and a clean shutdown of both.
+  compose:
+    name: Docker Compose
+
+    needs: changes
+
+    if: needs.changes.outputs.compose == 'true'
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Only for the WebSocket check below.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      # The required variables only – everything else keeps its default, REDIS_HOST empty means the bundled Redis.
+      - name: Create .env
+        run: |
+          cat > .env <<'ENV'
+          TWITCH_WEBHOOK_CALLBACK_URL=https://example.com/twitch/webhook/callback
+          TWITCH_WEBHOOK_SECRET=compose-test-secret
+          ENV
+
+      - name: Build the image
+        run: docker compose build
+
+      # The image built above carries the tag of compose.yml – nothing is pulled for the gateway.
+      - name: Start two instances
+        run: docker compose up -d --no-build --scale eventsub-gateway=2
+
+      # The Docker healthcheck of the image runs every 30 s – the first result takes about that long.
+      - name: Wait until both instances are healthy
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            mapfile -t containers < <(docker compose ps -q eventsub-gateway)
+            healthy=0
+            for container in "${containers[@]}"; do
+              if [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = "healthy" ]; then
+                healthy=$((healthy + 1))
+              fi
+            done
+            echo "${#containers[@]} container(s), $healthy healthy"
+            if [ "${#containers[@]}" = 2 ] && [ "$healthy" = 2 ]; then exit 0; fi
+            sleep 3
+          done
+          echo "::error::The gateway instances did not become healthy within 3 minutes"
+          exit 1
+
+      # least_conn picks at random among the instances with the fewest active requests – one request after another
+      # finds 0 on both, so 30 requests reach both instances (all on one: probability 2^-29).
+      - name: Health through the load balancer
+        run: |
+          set -euo pipefail
+          ids=()
+          for _ in $(seq 1 30); do
+            ids+=("$(curl -sf --max-time 5 http://127.0.0.1:3000/health | jq -r .instanceId)")
+          done
+          distinct=$(printf '%s\n' "${ids[@]}" | sort -u)
+          echo "Instances that answered:"
+          echo "$distinct"
+          test "$(wc -l <<<"$distinct")" = 2
+
+      - name: HELLO through the load balancer
+        run: |
+          bun -e '
+            const socket = new WebSocket("ws://127.0.0.1:3001/?v=1");
+            const timeout = setTimeout(() => {
+              console.error("No HELLO within 10 s");
+              process.exit(1);
+            }, 10000);
+            socket.addEventListener("message", (event) => {
+              const payload = JSON.parse(String(event.data));
+              if (payload.op !== 0) {
+                console.error(`Expected HELLO (op 0), got op ${payload.op}`);
+                process.exit(1);
+              }
+              console.log(`HELLO ${JSON.stringify(payload.d)}`);
+              clearTimeout(timeout);
+              process.exit(0);
+            });
+            socket.addEventListener("close", (event) => {
+              console.error(`Closed before HELLO: ${event.code} ${event.reason}`);
+              process.exit(1);
+            });
+          '
+
+      # SIGTERM runs the shutdown hooks on both: exit code 0 and the last log line of a clean shutdown.
+      - name: Stop both instances
+        run: |
+          set -euo pipefail
+          mapfile -t containers < <(docker compose ps -q eventsub-gateway)
+          docker compose stop eventsub-gateway
+          for container in "${containers[@]}"; do
+            name=$(docker inspect -f '{{.Name}}' "$container")
+            code=$(docker inspect -f '{{.State.ExitCode}}' "$container")
+            echo "$name exited with $code"
+            test "$code" = 0
+            docker logs "$container" 2>&1 | grep -q "All shutdown hooks completed"
+          done
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --timestamps
+
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  # The one check to require in the branch rulesets: green when both binaries built and compose.yml ran, or neither was
+  # needed – red when one failed or was canceled.
   result:
     name: Build
 
-    needs: [changes, binary]
+    needs: [changes, binary, compose]
 
     if: always()
 
@@ -298,7 +425,9 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           BINARY: ${{ needs.binary.result }}
+          COMPOSE: ${{ needs.compose.result }}
         run: |
-          echo "changes: $CHANGES, binary: $BINARY"
+          echo "changes: $CHANGES, binary: $BINARY, compose: $COMPOSE"
           [ "$CHANGES" = "success" ] || exit 1
           [ "$BINARY" = "success" ] || [ "$BINARY" = "skipped" ] || exit 1
+          [ "$COMPOSE" = "success" ] || [ "$COMPOSE" = "skipped" ] || exit 1

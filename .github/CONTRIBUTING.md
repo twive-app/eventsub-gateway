@@ -191,9 +191,9 @@ to react, and describe it in the upgrade notes.
 ## What happens after you open a pull request
 
 1. **Checks** run automatically – *Typecheck & ESLint* (also the dependency audit and the tests, which need at least
-   90 % coverage of `src/` in total), *Build* (both executables compiled and smoke-tested), *Commit messages* and the
-   *Dependency review* (no new dependency with a known vulnerability or a copyleft license). Red checks show what to
-   fix.
+   90 % coverage of `src/` in total), *Build* (both executables compiled and smoke-tested, `compose.yml` started with
+   two instances), *Commit messages* and the *Dependency review* (no new dependency with a known vulnerability or a
+   copyleft license). Red checks show what to fix.
 2. **Review:** a maintainer looks at the change and may ask for changes.
 3. **Merge:** into `dev` with a merge commit. The `dev` image (`ghcr.io/twive-app/eventsub-gateway:dev`) contains it a
    few minutes later.

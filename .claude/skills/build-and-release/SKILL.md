@@ -83,7 +83,12 @@ bun build src/index.ts --compile --target=<bun-linux-x64-baseline|bun-linux-arm6
 - *Dependency review* (high vulnerabilities, copyleft licenses) and *Commit messages* (commitlint, not for
   Dependabot) – pull requests only.
 - *Build*: both binaries compiled and smoke-tested against Redis (`--version`, start, `healthcheck`, SIGTERM),
-  skipped when only docs changed – the check still reports.
+  skipped when only docs changed – the check still reports. It also waits for the job *Docker Compose*:
+  `compose.yml` with the image built from the checkout, `--scale eventsub-gateway=2` behind Caddy and the bundled
+  Redis – both instances `healthy`, `GET /health` through Caddy reaches both `instanceId`s, a WebSocket gets HELLO,
+  `docker compose stop` ends both with exit code 0 and "All shutdown hooks completed" (logs on failure). It runs only
+  when `src/`, `package.json`, `bun.lock`, `Dockerfile`, `.dockerignore`, `compose.yml`, `Caddyfile` or `ci.yml`
+  change (output `compose` of the `changes` job).
 
 Rules for workflows:
 

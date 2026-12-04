@@ -120,7 +120,9 @@ the channel tags only move with the next prerelease of that channel.
   worse) and the tests with at least 90 % coverage.
 - **Dependency review** and **Commit messages** (commitlint) – pull requests only.
 - **Build:** both binaries compiled and smoke-tested against Redis (`--version`, start, healthcheck, SIGTERM) and
-  uploaded as workflow artifacts. Skipped when only docs changed – the check `Build` still reports.
+  uploaded as workflow artifacts, and the job *Docker Compose*: `compose.yml` with two instances behind Caddy –
+  healthy, `/health` and HELLO through Caddy, a clean `docker compose stop`. Skipped when only docs changed – the
+  check `Build` still reports.
 
 ### Image builds
 
