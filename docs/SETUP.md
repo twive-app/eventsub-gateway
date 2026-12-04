@@ -301,12 +301,15 @@ fill with new connections only.
 The instances have no ports of their own: `GET /health` and `GET /metrics` through the published ports answer for
 whichever instance the load balancer picks. Watch them like this:
 
-- **Health of each instance:** `docker compose ps` – the Docker healthcheck of every container (`healthy`,
+- **Health of each instance:** `docker compose ps` – the Docker health check of every container (`healthy`,
   `unhealthy`), and a crashed one shows up as restarting.
 - **Metrics of each instance:** a Prometheus in the same compose network finds every container by its service name –
   see [Prometheus](#prometheus).
 - **Health push:** `HEALTH_PUSH_URL` from `.env` applies to every instance, so the push only says that at least one
   instance runs – a stopped or unhealthy instance doesn't show up while another one still reports.
+
+**In the Pelican Panel** every instance is a server of its own, behind your reverse proxy – see
+[several instances in the panel](#several-instances-in-the-panel).
 
 ## 6. Check that everything works
 
@@ -745,4 +748,54 @@ all addresses), `TZ` (set by Wings) and the `…_FILE` variants.
 
 Server users with access to the *Startup* tab can see the webhook secret, the Redis password and the metrics token –
 only give access to people you trust with them.
+
+### Several instances in the panel
+
+A server in the panel is always one container, so [several instances](#several-instances) are several servers from
+this egg – the load balancer is your reverse proxy outside the panel:
+
+1. **Create the servers** from the egg, each with its own two allocations. Enter the same Redis (host, port, database,
+   *Redis key prefix*), the same *Webhook callback URL* and the same *Webhook secret* in all of them. With Redis ACLs,
+   the Redis user also needs `+@pubsub` and the channels `&cluster:*` (with a key prefix `&<prefix>:cluster:*`,
+   see [Redis](CONFIGURATION.md#redis)).
+2. **Put every allocation behind your reverse proxy** – one upstream per port, the new WebSocket to the server with
+   the fewest connections. Caddy:
+   ```caddyfile
+   api.example.com {
+       reverse_proxy 10.0.0.5:3000 10.0.0.5:3002 {
+           lb_policy least_conn
+           lb_try_duration 5s
+       }
+   }
+
+   gateway.example.com {
+       reverse_proxy 10.0.0.5:3001 10.0.0.5:3003 {
+           lb_policy least_conn
+           lb_try_duration 5s
+       }
+   }
+   ```
+   Nginx: an `upstream` per port with `least_conn`, the `server` blocks as in [section 5](#5-reverse-proxy-and-tls)
+   with `proxy_pass http://eventsub_gateway;` (and `http://eventsub_api;` for the HTTP port):
+   ```nginx
+   upstream eventsub_api {
+       least_conn;
+       server 10.0.0.5:3000;
+       server 10.0.0.5:3002;
+   }
+
+   upstream eventsub_gateway {
+       least_conn;
+       server 10.0.0.5:3001;
+       server 10.0.0.5:3003;
+   }
+   ```
+   A new server has to be added there by hand – the proxy can't find the panel's servers on its own.
+3. **Trusted proxies** of every server: the address your proxy connects from, as for a single server.
+
+Every server keeps its own ports, so monitor each one on its own: `GET /health` and `GET /metrics` on its primary
+allocation, and a *Health push URL* of its own per server – then a stopped instance shows up at once. To update,
+restart the servers one after another; their clients RESUME on the others meanwhile. A server that stops right after
+the start with `Another gateway version runs on this Redis database` runs a version with another cluster protocol:
+stop all others first (see [updating](#9-updating)).
 
