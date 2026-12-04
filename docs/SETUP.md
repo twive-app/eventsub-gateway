@@ -287,15 +287,26 @@ for both ports. No sticky sessions are needed:
 - **A crashed instance:** within about 30 seconds its sessions become resumable and its connections stop counting
   against `GATEWAY_MAX_CONNECTIONS_PER_IP`; its clients reconnect to the others.
 - **Monitoring:** `GET /health`, the health push and `GET /metrics` describe the instance that answers – `instanceId`
-  tells which one. `gateway.connections` counts its own sockets, `sessions` and `applications` those of all instances.
-  Scrape and monitor every instance on its own address, not through the load balancer.
+  tells which one. `gateway.connections` and the counters are that instance's own; `sessions`, `applications` and
+  `applicationsNearLimit` count the whole gateway, so every instance reports the same – summed over the instances
+  they count twice. Watch every instance on its own address, not through the load balancer; a `HEALTH_PUSH_URL` that
+  every instance calls only tells that at least one of them runs. See [monitoring](#10-monitoring).
 
 **With `compose.yml`** the load balancer is already there. Set `instances` at the top of `compose.yml` and run
 `docker compose up -d` – or try it with `docker compose up -d --scale eventsub-gateway=3`, which lasts until the next
 `docker compose up -d`. The load balancer looks up the containers every 5 seconds and sends a new WebSocket to the
 instance with the fewest open ones; existing connections stay where they are, so after scaling up the new instances
-fill with new connections only. `GET /health` through the published port answers for one instance, `docker compose
-ps` shows the health of each.
+fill with new connections only.
+
+The instances have no ports of their own: `GET /health` and `GET /metrics` through the published ports answer for
+whichever instance the load balancer picks. Watch them like this:
+
+- **Health of each instance:** `docker compose ps` – the Docker healthcheck of every container (`healthy`,
+  `unhealthy`), and a crashed one shows up as restarting.
+- **Metrics of each instance:** a Prometheus in the same compose network finds every container by its service name –
+  see [Prometheus](#prometheus).
+- **Health push:** `HEALTH_PUSH_URL` from `.env` applies to every instance, so the push only says that at least one
+  instance runs – a stopped or unhealthy instance doesn't show up while another one still reports.
 
 ## 6. Check that everything works
 
@@ -446,12 +457,13 @@ docker rollout eventsub-gateway
 ```
 
 With [several instances](#several-instances), update them one after another: each one's clients RESUME on the others
-meanwhile, nothing is missed. That works as long as both versions share the same cluster protocol – the release notes
-say when a major version raises it. Then stop every instance first and start the new ones after: an instance refuses
-to start next to one with another cluster protocol (exit code 1, error `Another gateway version runs on this Redis
-database`) and Docker or systemd keep restarting it until the old ones are gone. A gateway version from before several
-instances were supported can't be detected – stop it before the first new one starts. To pin a version, use the image
-tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
+meanwhile, nothing is missed. A stopping instance accepts no new connections, so the load balancer sends the
+reconnecting clients to the other instances. That works as long as both versions share the same cluster protocol –
+the release notes say when a major version raises it. Then stop every instance first and start the new ones after: an
+instance refuses to start next to one with another cluster protocol (exit code 1, error `Another gateway version runs
+on this Redis database`) and Docker or systemd keep restarting it until the old ones are gone. A gateway version from
+before several instances were supported can't be detected – stop it before the first new one starts. To pin a
+version, use the image tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
 
 ### Image tags
 
@@ -533,11 +545,11 @@ The Redis check is a real `PING` (1 s timeout); the gateway check tells whether 
 Subscriptions for users who authorized the app cost nothing; the public ones an app requests over
 `/twitch/subscriptions` cost 1 each, and subscriptions the application creates elsewhere with the same client id count
 as well. The gateway reads the cost from every
-subscription it creates and checks every app hourly: from 80 % on it logs a warning, at 100 % an error (new
-subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
-`applicationsNearLimit` counts the apps at 80 % or more; it never makes the gateway unhealthy. `instanceId` is a
-random id every start of the gateway gets – the start log shows it as well. With [several instances](#several-instances)
-every instance answers for itself.
+subscription it creates and checks every app hourly (on one instance): from 80 % on it logs a warning, at 100 % an
+error (new subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
+`applicationsNearLimit` counts the apps at 80 % or more – of the whole gateway, kept in Redis, `null` while Redis is
+unreachable; it never makes the gateway unhealthy. `instanceId` is a random id every start of the gateway gets – the
+start log shows it as well. With [several instances](#several-instances) every instance answers for itself.
 
 The gateway works with any uptime monitor – pull (`GET /health`) or push (`HEALTH_PUSH_URL`). With
 [Uptime Kuma](https://github.com/louislam/uptime-kuma):
@@ -558,6 +570,11 @@ only its host; use `HEALTH_PUSH_URL_FILE` to keep it in a Docker secret.
 The Docker image also has a `HEALTHCHECK` (`/app/gateway healthcheck` asks `GET /health`; `docker compose ps` shows
 `healthy`).
 
+**With [several instances](#several-instances)** each one answers `GET /health` and `GET /metrics` for itself, and
+through a load balancer you only reach the one it picks. With `compose.yml` the instances have no ports of their own:
+`docker compose ps` shows the health of every container, and Prometheus scrapes each one inside the compose network
+(below). A health push that every instance sends to the same URL only means that at least one instance runs.
+
 ### Prometheus
 
 With `METRICS_TOKEN` set, `GET /metrics` serves the metrics in the Prometheus text format – only with
@@ -575,6 +592,52 @@ scrape_configs:
       - targets: ["api.example.com"]
 ```
 
+**Several instances with `compose.yml`:** scraped through the published port, every scrape reaches a different
+instance. Run Prometheus in the compose network instead and let it look up the containers of the `eventsub-gateway`
+service – Docker's DNS answers the service name with the address of every container, so a scaled-up instance is
+found on its own. Put this into a folder of its own (another folder is another compose project) and join the network
+of the gateway, `<project>_default` – the project is the folder that holds `compose.yml`, e.g.
+`eventsub-gateway_default` (`docker network ls` lists it):
+
+```yaml
+# compose.yml of Prometheus – start it after the gateway: docker compose up -d
+services:
+  prometheus:
+    image: prom/prometheus:latest   # pin a version
+    restart: unless-stopped
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./metrics-token:/etc/prometheus/eventsub-gateway-token:ro   # METRICS_TOKEN of the gateway's .env
+      - prometheus-data:/prometheus
+    networks:
+      - gateway
+
+networks:
+  gateway:
+    name: eventsub-gateway_default   # <project>_default of the gateway
+    external: true
+
+volumes:
+  prometheus-data:
+```
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: eventsub-gateway
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/eventsub-gateway-token
+    dns_sd_configs:
+      - names: ["eventsub-gateway"]   # the service name in the gateway's compose.yml
+        type: A
+        port: 3000                    # SERVER_PORT inside the containers
+```
+
+Every instance becomes a target of its own (`instance` = container address:3000). `connections` and the counters
+belong to each instance – add them up with `sum()`. `sessions`, `applications` and `applications_near_limit` count the
+whole gateway and are the same on every instance – take `max()`, a `sum()` counts them once per instance.
+
 Every metric starts with `eventsub_gateway_`. Gauges (read on every scrape, the same values as `GET /health`):
 
 | Metric                     | Description                                                                                        |
@@ -583,9 +646,9 @@ Every metric starts with `eventsub_gateway_`. Gauges (read on every scrape, the 
 | `up`, `check_up{check}`    | `1` while every check (or this one: `redis`, `gateway`) passes                                     |
 | `redis_latency_seconds`    | Round trip of the Redis `PING`                                                                     |
 | `uptime_seconds`           | Seconds since the start                                                                            |
-| `connections`              | Open WebSocket connections                                                                         |
+| `connections`              | Open WebSocket connections of this instance                                                        |
 | `sessions`, `applications` | Sessions (connected or resumable) and applications with at least one – missing while Redis is down |
-| `applications_near_limit`  | Applications at 80 % or more of Twitch's subscription limit                                        |
+| `applications_near_limit`  | Applications at 80 % or more of Twitch's subscription limit – missing while Redis is down          |
 
 Counters (since the start, `_total`):
 
