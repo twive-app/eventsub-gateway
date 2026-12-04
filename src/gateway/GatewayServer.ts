@@ -65,6 +65,8 @@ export class GatewayServer {
     private sessionStore!: SessionStore;
 
     private server: Server<SocketData> | null = null;
+    // False once the shutdown began – a socket that still opens gets RECONNECT instead of HELLO.
+    private accepting: boolean = true;
     private readonly closeWaiters: Map<string, () => void> = new Map<string, () => void>();
 
     /** Starts the WebSocket server; a port that is in use stops the startup. */
@@ -78,6 +80,11 @@ export class GatewayServer {
                 port: config.port,
                 maxRequestBodySize,
                 fetch: (request: Request, server: Server<SocketData>): Response | undefined => {
+                    // A request on a connection that was open before the listener closed – no new WebSocket.
+                    if (!this.accepting) return new Response("Gateway is shutting down", {
+                        status: 503,
+                    });
+
                     const {address, socketAddress}: RemoteAddress = this.proxyService.resolve(request, server);
                     const data: SocketData = {
                         connectionId: crypto.randomUUID(),
@@ -151,25 +158,34 @@ export class GatewayServer {
         };
     }
 
-    /** On shutdown: detach every session, send RECONNECT and close with 1012 so clients RESUME after the restart. */
+    /**
+     * On shutdown: stop accepting connections (the load balancer sends new clients to the other instances), detach
+     * every session, send RECONNECT and close with 1012 so clients RESUME elsewhere or after the restart.
+     */
     @ShutdownHook(10)
     public async closeConnections(): Promise<void> {
+        // Closes only the listener – open WebSockets stay until stop(true); resolves once every connection closed.
+        this.accepting = false;
+        const stopped: Promise<void> | undefined = this.server?.stop();
+
         const connections: LocalConnection[] = this.connectionRegistry.takeAll();
         this.logger.info("GATEWAY", "Closing client connections", {
             count: connections.length,
         });
 
-        try {
-            await this.sessionStore.endConnections(connections);
-        } catch (error) {
-            this.logger.warn("SESSION", "Could not detach all sessions, they expire with their TTL", undefined, error);
-        }
+        // An IDENTIFY or RESUME still running may attach a session to a connection after this detach.
+        const sessionsBefore: Map<LocalConnection, string | null> = new Map<LocalConnection, string | null>(
+            connections.map((connection: LocalConnection): [LocalConnection, string | null] => [
+                connection,
+                connection.sessionId,
+            ]),
+        );
+        await this.endConnections(connections);
 
         const closed: Promise<void>[] = connections.map((connection: LocalConnection): Promise<void> => {
             return new Promise<void>((resolve: () => void): void => {
                 this.closeWaiters.set(connection.connectionId, resolve);
-                this.connectionRegistry.send(connection, GatewayProtocol.createPayload(GatewayOpCode.Reconnect));
-                this.connectionRegistry.close(connection, 1012, "Gateway is restarting, please resume");
+                this.sendReconnect(connection);
             });
         });
 
@@ -180,7 +196,29 @@ export class GatewayServer {
         ]);
 
         await this.server?.stop(true);
+        await stopped;
         this.server = null;
+
+        // Every socket is closed now, so no IDENTIFY or RESUME can attach another session to this instance.
+        const attachedMeanwhile: LocalConnection[] = connections.filter((connection: LocalConnection): boolean =>
+            connection.sessionId !== null && connection.sessionId !== sessionsBefore.get(connection),
+        );
+        await this.endConnections(attachedMeanwhile);
+    }
+
+    /** Detaches the sessions of connections closed by the shutdown – they stay resumable. */
+    private async endConnections(connections: LocalConnection[]): Promise<void> {
+        try {
+            await this.sessionStore.endConnections(connections);
+        } catch (error) {
+            this.logger.warn("SESSION", "Could not detach all sessions, they expire with their TTL", undefined, error);
+        }
+    }
+
+    /** RECONNECT and close 1012 – the client RESUMEs on another instance or after the restart. */
+    private sendReconnect(connection: LocalConnection): void {
+        this.connectionRegistry.send(connection, GatewayProtocol.createPayload(GatewayOpCode.Reconnect));
+        this.connectionRegistry.close(connection, 1012, "Gateway is restarting, please resume");
     }
 
     /** A new socket: rejects it or registers it and sends HELLO. */
@@ -200,6 +238,12 @@ export class GatewayServer {
         }
 
         const connection: LocalConnection = this.connectionRegistry.add(socket);
+        // Upgraded right before the shutdown began – the shutdown already took every connection, so close it here.
+        if (!this.accepting) {
+            this.connectionRegistry.delete(connectionId);
+            return this.sendReconnect(connection);
+        }
+
         this.metricsRegistry.increment("connections_opened", "WebSocket connections opened");
         this.logger.info("CONNECTION", "Opened", {
             id: connectionId,

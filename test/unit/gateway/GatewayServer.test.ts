@@ -6,7 +6,7 @@ import {ProxyService} from "@core/proxy/ProxyService.ts";
 import {GatewayCloseCode, GatewayOpCode, type GatewayPayload} from "@gateway/GatewayProtocol.ts";
 import {GatewayServer} from "@gateway/GatewayServer.ts";
 import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager.ts";
-import {ConnectionRegistry} from "@gateway/connection/ConnectionRegistry.ts";
+import {ConnectionRegistry, type LocalConnection} from "@gateway/connection/ConnectionRegistry.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import {loadConfig, provideBean} from "../../helpers.ts";
 import {AppAuthFailureStoreMockup} from "../../mockups/AppAuthFailureStoreMockup.ts";
@@ -23,6 +23,11 @@ interface TestClient {
 let port: number;
 let server: GatewayServer;
 let metrics: MetricsRegistry;
+let registry: ConnectionRegistry;
+// The session ids of every endConnections() call, as they were when it was called.
+let detached: (string | null)[][];
+// endConnections() waits for this – holds the shutdown between closing the listener and RECONNECT.
+let detachGate: Promise<void>;
 
 /** Connects to the server (path and query as given) and records what arrives. */
 async function connect(query: string = "?v=1"): Promise<TestClient> {
@@ -52,6 +57,9 @@ async function framesOf(client: TestClient, count: number): Promise<GatewayPaylo
 beforeEach((): void => {
     port = 40000 + Math.floor(Math.random() * 20000);
     metrics = new MetricsRegistry();
+    registry = new ConnectionRegistry();
+    detached = [];
+    detachGate = Promise.resolve();
 
     provideBean("configManager", new ConfigManagerMockup(loadConfig({
         GATEWAY_HOST: "127.0.0.1",
@@ -70,9 +78,12 @@ beforeEach((): void => {
     });
     provideBean("sessionStore", {
         endConnection: async (): Promise<void> => undefined,
-        endConnections: async (): Promise<void> => undefined,
+        endConnections: async (connections: LocalConnection[]): Promise<void> => {
+            detached.push(connections.map((connection: LocalConnection): string | null => connection.sessionId));
+            await detachGate;
+        },
     });
-    provideBean("connectionRegistry", new ConnectionRegistry());
+    provideBean("connectionRegistry", registry);
 
     server = new GatewayServer();
     server.initialize();
@@ -132,5 +143,43 @@ describe("GatewayServer", (): void => {
 
     test("a plain HTTP request gets 426", async (): Promise<void> => {
         expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(426);
+    });
+
+    test("once the shutdown began, new connections are refused and open ones get RECONNECT + 1012", async (): Promise<void> => {
+        const open: TestClient = await connect();
+        await framesOf(open, 1);
+
+        let release!: () => void;
+        detachGate = new Promise<void>((resolve: () => void): void => {
+            release = resolve;
+        });
+        const shutdown: Promise<void> = server.closeConnections();
+        const late: TestClient = await connect();
+        await Bun.sleep(50);
+        release();
+
+        expect((await late.closed).code).toBe(1006);
+        expect(late.frames).toEqual([]);
+        expect(await open.closed).toEqual({code: 1012, reason: "Gateway is restarting, please resume"});
+        expect(open.frames.map((frame: GatewayPayload): number => frame.op)).toEqual([
+            GatewayOpCode.Hello,
+            GatewayOpCode.Reconnect,
+        ]);
+        await shutdown;
+    });
+
+    test("a session attached by an IDENTIFY that ends during the shutdown is detached too", async (): Promise<void> => {
+        const client: TestClient = await connect();
+        await framesOf(client, 1);
+        const connection: LocalConnection = registry.all()[0];
+
+        const shutdown: Promise<void> = server.closeConnections();
+        // The IDENTIFY finishes right after the shutdown detached the sessions.
+        connection.clientId = "app";
+        connection.sessionId = "session";
+        await shutdown;
+
+        expect(detached).toEqual([[null], ["session"]]);
+        expect((await client.closed).code).toBe(1012);
     });
 });

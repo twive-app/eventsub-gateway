@@ -109,9 +109,9 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   IDENTIFY or RESUME answers INVALID_SESSION – never a half set-up session.
 - Timeouts come from the `*/5 * * * * *` `@Cron` of `ConnectionRegistry`: heartbeats from memory, the identify
   timeout from the pending keys in one pipeline; while Redis is down the tick is skipped.
-- RECONNECT (op 6): on shutdown (`@ShutdownHook(10)`: detach every session, RECONNECT, close 1012) and a day before an
-  app access token expires (`AppTokenRenewalService` → `ConnectionRegistry.reconnectApp()`: RECONNECT + 4012 – the
-  RESUME renews the token).
+- RECONNECT (op 6): on shutdown (`@ShutdownHook(10)`: stop accepting, detach every session, RECONNECT, close 1012)
+  and a day before an app access token expires (`AppTokenRenewalService` → `ConnectionRegistry.reconnectApp()`:
+  RECONNECT + 4012 – the RESUME renews the token).
 - Detach of instances that are gone: on startup (`@OnRedisReady`) and every 15 s on one instance (`@Cron` +
   `lockService.tryRun`), `SessionStore.detachDeadInstances()` detaches every session whose connection belongs to an
   instance without a sign of life – or has neither a connection record nor a pending entry (during a RESUME the pending
@@ -132,7 +132,10 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
   `perMessageDeflate: false`. A slow reader whose backlog exceeds half the replay buffer is closed with 4000.
 - Never Bun's pub/sub for dispatches – every session has its own sequence, buffer and filter.
 - Close reasons are cut to 123 bytes – keep them short.
-- Shutdown waits up to 2 s for the close handshakes, then `server.stop(true)`.
+- Shutdown: `server.stop()` first – it closes only the listener, open WebSockets stay –, so the load balancer sends
+  new clients to the other instances; a request that still arrives gets 503, a socket that still opens RECONNECT +
+  1012. Then RECONNECT to every connection, up to 2 s for the close handshakes, `server.stop(true)`, and a second
+  detach for sessions an IDENTIFY or RESUME attached meanwhile.
 
 ## Changing the protocol
 
