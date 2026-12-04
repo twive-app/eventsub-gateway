@@ -84,7 +84,7 @@ export class EventSubSubscriptionManager {
                         clientId,
                     },
                 );
-                this.eventSubLimitService.record(clientId, response);
+                await this.eventSubLimitService.record(clientId, response);
                 created.push(sub.type);
                 outcome.subscribed.push(sub);
                 this.logger.debug("EVENTSUB", "Subscribed", {

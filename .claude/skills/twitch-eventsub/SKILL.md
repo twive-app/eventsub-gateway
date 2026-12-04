@@ -89,8 +89,10 @@ query parameter says which app a message belongs to.
 - One user's work runs strictly in order (`runForUser`: a queue per process, the lock `apps:<id>:users:<user>` across
   instances): grant, revoke, resync, restore. A revoke is remembered for an hour in
   `twitch:apps:<id>:revocations:<user>` – a restore on any instance that read the scopes before skips the user.
-- `EventSubLimitService` (hourly at :30 and from every response) tracks Twitch's `max_total_cost` per app for logs and
-  `/health`.
+- `EventSubLimitService` tracks Twitch's `max_total_cost` per app for logs and `/health`: every create or list
+  response and the hourly check at :30 (one instance – `lockService.tryRun`) write the usage and its level to
+  `twitch:apps:<id>:usage` (`EventSubLimitStore`, TTL 2 h). The write returns the previous value (`SET … GET`), so only
+  the instance that changes the level logs it; `/health` counts the apps near the limit from Redis on every instance.
 
 ### Adding a subscription type or scope
 

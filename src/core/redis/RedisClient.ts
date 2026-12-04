@@ -167,6 +167,28 @@ export class RedisClient {
         });
     }
 
+    /** Writes a JSON value with an expiration in seconds and returns the one it replaced, atomically (SET … GET). */
+    public getAndSet<T>(key: string, value: T, expireSeconds: number, schema: ZodType<T>): Promise<T | null> {
+        return this.execute(async (client: BunRedisClient): Promise<T | null> => {
+            const previous: unknown = await client.send("SET", [
+                key,
+                JSON.stringify(value),
+                "EX",
+                String(Math.ceil(expireSeconds)),
+                "GET",
+            ]);
+            return this.parse(previous, schema);
+        });
+    }
+
+    /** Deletes keys. */
+    public delete(...keys: string[]): Promise<void> {
+        return this.execute(async (client: BunRedisClient): Promise<void> => {
+            if (keys.length === 0) return;
+            await client.send("DEL", keys);
+        });
+    }
+
     /** Writes a JSON value only if the key doesn't exist yet; true if it was written. */
     public setIfNotExists<T>(key: string, value: T, expireSeconds: number): Promise<boolean> {
         return this.execute(async (client: BunRedisClient): Promise<boolean> => {

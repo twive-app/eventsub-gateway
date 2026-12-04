@@ -27,6 +27,7 @@ test("no key is the prefix of another key of the same app", (): void => {
         RedisKeys.twitch.appToken("abc"),
         RedisKeys.twitch.appUsers("abc"),
         RedisKeys.twitch.appPublicSubscriptions("abc"),
+        RedisKeys.twitch.appUsage("abc"),
         RedisKeys.twitch.appRevocation("abc", "11"),
         RedisKeys.twitch.appRevocation("abc", "111"),
         RedisKeys.cluster.instancesIndex(),

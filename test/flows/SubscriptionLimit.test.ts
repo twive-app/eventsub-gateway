@@ -28,7 +28,7 @@ describe("the hourly subscription limit check", (): void => {
         gateway.twitch.maxTotalCost = 1;
         await gateway.limitService.refreshUsages();
 
-        expect(gateway.limitService.countNearLimit()).toBe(1);
+        expect(await gateway.limitService.countNearLimit()).toBe(1);
         expect(gateway.logger.messages("error")).toContain("Subscription limit reached, new subscriptions fail");
     });
 
@@ -40,7 +40,7 @@ describe("the hourly subscription limit check", (): void => {
         setSystemTime(new Date("2027-01-15T12:00:00Z"));
         await gateway.limitService.refreshUsages();
 
-        expect(gateway.limitService.countNearLimit()).toBe(0);
+        expect(await gateway.limitService.countNearLimit()).toBe(0);
         expect(gateway.logger.messages("warn")).not.toContain("No valid app access token until the next IDENTIFY");
     });
 });

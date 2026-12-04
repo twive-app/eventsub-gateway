@@ -125,7 +125,8 @@ src/
 │       ├── EventSubScopeService.ts          scopes → subscriptions, public rule checks, bot user of a subscription
 │       ├── EventSubScopeRules.ts            alwaysSubscribed, scopeRules, publicSubscriptionRules
 │       ├── EventSubSubscriptionHelper.ts    subscriptionKey, condition user, conduit transport, isWantedType
-│       └── EventSubLimitService.ts          Twitch's subscription limit (max_total_cost) per app
+│       ├── EventSubLimitService.ts          Twitch's subscription limit (max_total_cost) per app: logs, /health
+│       └── EventSubLimitStore.ts            twitch:apps:<id>:usage
 ├── gateway/                                 the WebSocket gateway
 │   ├── GatewayProtocol.ts                   public API: opcodes, close codes, events, payloads, schemas
 │   ├── GatewayBeanDecorators.ts             @OpCode and the routing of client payloads

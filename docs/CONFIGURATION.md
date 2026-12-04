@@ -114,7 +114,8 @@ Explained in [monitoring](SETUP.md#10-monitoring).
 ## Redis
 
 The gateway uses Redis as the datastore – applications, app access tokens, authorized users, requested public
-subscriptions, gateway sessions and connections.
+subscriptions, each application's subscription usage at Twitch (`twitch:apps:<clientId>:usage`, expires after 2 hours
+without a check), gateway sessions and connections.
 
 - Use Redis ≥ 7.2 **with persistence** (AOF: `appendonly yes`, `appendfsync everysec`). Without it a Redis restart
   forgets every application: each app gets a new conduit on its next IDENTIFY, and the gateway takes the users and

@@ -114,7 +114,7 @@ export class AppCleanupService {
 
         const removed: App | null = await this.appStore.removeInactive(app.clientId, cutoff);
         if (!removed) return;
-        this.eventSubLimitService.forget(app.clientId);
+        await this.eventSubLimitService.forget(app.clientId);
 
         const deleted: boolean = removed.conduitId
             ? await this.deleteConduit(removed, removed.conduitId, accessToken)

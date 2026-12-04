@@ -245,6 +245,7 @@ twitch:apps:<clientId>:token                            JSON    app access token
 twitch:apps:<clientId>:users                            SET     authorized user ids               AppStore
 twitch:apps:<clientId>:public                           HASH    requested public subscriptions    AppStore
 twitch:apps:<clientId>:revocations:<userId>             STRING  when the user revoked (TTL 1 h)   AppStore
+twitch:apps:<clientId>:usage                            JSON    subscription usage (TTL 2 h)      EventSubLimitStore
 twitch:auth:<addressKey>:failures                       STRING  failed authentications (TTL)      AppAuthFailureStore
 twitch:eventsub:messages:<messageId>                    STRING  webhook de-duplication (TTL)      EventSubWebhookStore
 gateway:apps:<clientId>:sessions:index                  SET     session ids of the app            SessionStore

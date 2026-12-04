@@ -18,6 +18,7 @@ import {AppSetupService} from "@twitch/app/AppSetupService.ts";
 import {AppStore, type App} from "@twitch/app/AppStore.ts";
 import {EventSubConduitManager} from "@twitch/eventsub/EventSubConduitManager.ts";
 import {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
+import {EventSubLimitStore} from "@twitch/eventsub/EventSubLimitStore.ts";
 import {EventSubMessageHandler} from "@twitch/eventsub/EventSubMessageHandler.ts";
 import {EventSubPublicSubscriptionManager} from "@twitch/eventsub/EventSubPublicSubscriptionManager.ts";
 import {EventSubReconcileService} from "@twitch/eventsub/EventSubReconcileService.ts";
@@ -113,6 +114,7 @@ export class GatewayMockup {
             eventSubWebhookStore: new EventSubWebhookStore(),
             eventSubScopeService: new EventSubScopeService(),
             eventSubLimitService: this.limitService,
+            eventSubLimitStore: new EventSubLimitStore(),
             eventSubConduitManager: new EventSubConduitManager(),
             eventSubSubscriptionManager: this.subscriptionManager,
             eventSubUserSubscriptionManager: this.userSubscriptionManager,

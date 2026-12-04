@@ -122,7 +122,7 @@ export class EventSubPublicSubscriptionManager {
 
         // Every response carries the counts of the whole app – the last one is the newest.
         const usage: TwitchSubscriptionUsage = lists[lists.length - 1].usage;
-        this.eventSubLimitService.record(app.clientId, usage);
+        await this.eventSubLimitService.record(app.clientId, usage);
 
         // A subscription can match several values (e.g. broadcaster and bot of a chat subscription) – list it once.
         const unique: Map<string, EventSubSubscription> = new Map<string, EventSubSubscription>(lists
@@ -177,7 +177,7 @@ export class EventSubPublicSubscriptionManager {
                     clientId: app.clientId,
                 },
             );
-            this.eventSubLimitService.record(app.clientId, response);
+            await this.eventSubLimitService.record(app.clientId, response);
             await this.appStore.addPublicSubscription(app.clientId, key, record);
 
             this.logger.success("EVENTSUB", "Subscribed (public)", {

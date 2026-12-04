@@ -80,6 +80,26 @@ describe.skipIf(!TestRedis.available)("RedisClient against Redis", (): void => {
         expect(await redis.client.evalScript(script, [key], [])).toBe(2);
     });
 
+    test("getAndSet writes with a TTL and returns the value it replaced", async (): Promise<void> => {
+        expect(await redis.client.getAndSet<Counter>(key, {count: 1, touchedBy: []}, 60, counterSchema)).toBeNull();
+        expect(await redis.client.getAndSet<Counter>(key, {count: 2, touchedBy: []}, 60, counterSchema))
+            .toEqual({count: 1, touchedBy: []});
+
+        expect(await redis.json<Counter>(key)).toEqual({count: 2, touchedBy: []});
+        expect(await redis.ttl(key)).toBeGreaterThan(55000);
+    });
+
+    test("delete removes every given key", async (): Promise<void> => {
+        const other: string = RedisKeys.twitch.app("other");
+        await redis.client.set(key, 1);
+        await redis.client.set(other, 2);
+        await redis.client.delete(key, other);
+        await redis.client.delete();
+
+        expect(await redis.exists(key)).toBe(false);
+        expect(await redis.exists(other)).toBe(false);
+    });
+
     test("updateJson of a missing key is null and creates nothing", async (): Promise<void> => {
         expect(await redis.client.updateJson(key, counterSchema, (current: Counter): Counter => current)).toBeNull();
         expect(await redis.exists(key)).toBe(false);

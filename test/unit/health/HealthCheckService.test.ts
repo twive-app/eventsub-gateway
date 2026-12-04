@@ -8,11 +8,15 @@ import {provideBean} from "../../helpers.ts";
 let ping: () => Promise<number | null>;
 let listening: boolean;
 let statsRequests: number;
+let nearLimit: () => Promise<number>;
+let limitRequests: number;
 
 beforeEach((): void => {
     ping = async (): Promise<number | null> => 1.5;
     listening = true;
     statsRequests = 0;
+    nearLimit = async (): Promise<number> => 0;
+    limitRequests = 0;
 
     // The real @HealthCheck methods run against these – RedisClient.checkHealth() pings, GatewayServer's reads
     // `server`.
@@ -28,7 +32,12 @@ beforeEach((): void => {
         },
     });
     provideBean("connectionRegistry", {size: (): number => 3});
-    provideBean("eventSubLimitService", {countNearLimit: (): number => 0});
+    provideBean("eventSubLimitService", {
+        countNearLimit: async (): Promise<number> => {
+            limitRequests++;
+            return await nearLimit();
+        },
+    });
     provideBean("instanceManager", {instanceId: "instance-1"});
 });
 
@@ -58,7 +67,22 @@ describe("HealthCheckService", (): void => {
 
         expect(health.failures).toEqual(["redis unreachable"]);
         expect(health.status.gateway.sessions).toBeNull();
+        expect(health.status.gateway.applicationsNearLimit).toBeNull();
         expect(statsRequests).toBe(0);
+        expect(limitRequests).toBe(0);
+    });
+
+    test("apps near their limit come from Redis; a failing query leaves the stats out, not the health", async (): Promise<void> => {
+        nearLimit = async (): Promise<number> => 2;
+        expect((await new HealthCheckService().check()).status.gateway.applicationsNearLimit).toBe(2);
+
+        nearLimit = async (): Promise<number> => {
+            throw new Error("Redis timeout");
+        };
+        const health: HealthCheck = await new HealthCheckService().check();
+
+        expect(health.healthy).toBe(true);
+        expect(health.status.gateway.applicationsNearLimit).toBeNull();
     });
 
     test("a check that throws counts as failed", async (): Promise<void> => {

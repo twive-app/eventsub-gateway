@@ -74,6 +74,11 @@ export const RedisKeys = {
             return withPrefix(`twitch:apps:${clientId}:revocations:${userId}`);
         },
 
+        /** JSON subscription usage of an application at Twitch and its limit level (TTL 2 h, renewed hourly). */
+        appUsage(clientId: string): string {
+            return withPrefix(`twitch:apps:${clientId}:usage`);
+        },
+
         /** Failed authentications of an address (limit key) in the current window (TTL = the window). */
         authFailures(addressKey: string): string {
             return withPrefix(`twitch:auth:${addressKey}:failures`);

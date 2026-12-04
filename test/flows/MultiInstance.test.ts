@@ -71,6 +71,42 @@ describe("two instances on one Redis", (): void => {
         expect(first.twitch.count("GET /eventsub/conduits/shards") - shardChecks).toBe(1);
     });
 
+    test("the hourly limit check asks Twitch on one instance; both report it, the change is logged once", async (): Promise<void> => {
+        await first.identify(clientId, secret, bot);
+        const app: App | null = await first.appStore.find(clientId);
+        const accessToken: string | null = await first.appAuthenticator.findAppAccessToken(clientId);
+        if (!app || !accessToken) throw new Error("setup failed");
+        await first.publicSubscriptionManager.createPublicSubscription(app, accessToken, {
+            type: "stream.online",
+            version: "1",
+            condition: {
+                broadcaster_user_id: "12345",
+            },
+        });
+        first.twitch.maxTotalCost = 1;
+        const usageRequests: number = first.twitch.count("GET /eventsub/subscriptions");
+
+        await Promise.all([
+            first.limitService.refreshUsages(),
+            second.limitService.refreshUsages(),
+        ]);
+
+        expect(first.twitch.count("GET /eventsub/subscriptions") - usageRequests).toBe(1);
+        expect(await first.limitService.countNearLimit()).toBe(1);
+        expect(await second.limitService.countNearLimit()).toBe(1);
+        const reached: string = "Subscription limit reached, new subscriptions fail";
+        expect([
+            ...first.logger.messages("error"),
+            ...second.logger.messages("error"),
+        ].filter((message: string): boolean => message === reached)).toHaveLength(1);
+
+        // The next run – on whichever instance – sees the level unchanged and logs nothing.
+        const errors: number = second.logger.messages("error").length;
+        first.locks.expireAll();
+        await second.limitService.refreshUsages();
+        expect(second.logger.messages("error")).toHaveLength(errors);
+    });
+
     test("wrong secrets on both instances add up – the address is blocked on each of them", async (): Promise<void> => {
         const instance: GatewayMockup = new GatewayMockup({GATEWAY_AUTH_FAILURE_LIMIT: "3"}, first.twitch, first);
         /** GET /twitch/subscriptions with a wrong secret from one address, on one instance. */

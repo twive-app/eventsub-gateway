@@ -24,7 +24,7 @@ export interface HealthStatus {
         connections: number;
         sessions: number | null;
         applications: number | null;
-        applicationsNearLimit: number;
+        applicationsNearLimit: number | null;
     };
 }
 
@@ -80,9 +80,13 @@ export class HealthCheckService {
 
         // Without Redis the stats would wait for its connection – they are optional, a failing query is ignored.
         let stats: GatewayStats | null = null;
+        let applicationsNearLimit: number | null = null;
         if (checks.redis?.ok) {
             try {
-                stats = await this.sessionStore.getStats(await this.appStore.getClientIds());
+                [stats, applicationsNearLimit] = await Promise.all([
+                    this.sessionStore.getStats(await this.appStore.getClientIds()),
+                    this.eventSubLimitService.countNearLimit(),
+                ]);
             } catch {
                 // The stats don't make the gateway unhealthy.
             }
@@ -101,7 +105,7 @@ export class HealthCheckService {
                     connections: this.connectionRegistry.size(),
                     sessions: stats?.sessions ?? null,
                     applications: stats?.applications ?? null,
-                    applicationsNearLimit: this.eventSubLimitService.countNearLimit(),
+                    applicationsNearLimit,
                 },
             },
         };

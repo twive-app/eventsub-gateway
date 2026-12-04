@@ -23,6 +23,7 @@ import "@twitch/app/AppStore";
 import "@twitch/app/AppTokenRenewalService";
 import "@twitch/eventsub/EventSubConduitManager";
 import "@twitch/eventsub/EventSubLimitService";
+import "@twitch/eventsub/EventSubLimitStore";
 import "@twitch/eventsub/EventSubMessageHandler";
 import "@twitch/eventsub/EventSubPublicSubscriptionManager";
 import "@twitch/eventsub/EventSubReconcileService";

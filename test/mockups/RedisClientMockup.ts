@@ -1,8 +1,9 @@
 import type {ZodType} from "zod";
 
 /**
- * The part of RedisClient the Twitch stores use (AppStore, EventSubWebhookStore), in memory. Lua scripts aren't
- * emulated – code that needs one (e.g. AppStore.removeInactive) is tested against a real Redis.
+ * The part of RedisClient the Twitch stores use (AppStore, EventSubWebhookStore, EventSubLimitStore), in memory,
+ * without expiration. Lua scripts aren't emulated – code that needs one (e.g. AppStore.removeInactive) is tested
+ * against a real Redis.
  */
 export class RedisClientMockup {
     private readonly values: Map<string, string> = new Map<string, string>();
@@ -15,8 +16,22 @@ export class RedisClientMockup {
         return schema ? this.parse(raw, schema) : JSON.parse(raw) as T;
     }
 
+    public async mGet<T>(keys: string[], schema: ZodType<T>): Promise<(T | null)[]> {
+        return await Promise.all(keys.map(async (key: string): Promise<T | null> => await this.get(key, schema)));
+    }
+
     public async set<T>(key: string, value: T): Promise<void> {
         this.values.set(key, JSON.stringify(value));
+    }
+
+    public async getAndSet<T>(key: string, value: T, _expireSeconds: number, schema: ZodType<T>): Promise<T | null> {
+        const previous: T | null = await this.get(key, schema);
+        this.values.set(key, JSON.stringify(value));
+        return previous;
+    }
+
+    public async delete(...keys: string[]): Promise<void> {
+        for (const key of keys) this.values.delete(key);
     }
 
     public async setIfNotExists<T>(key: string, value: T): Promise<boolean> {

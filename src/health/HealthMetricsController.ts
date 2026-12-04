@@ -70,9 +70,7 @@ export class HealthMetricsController {
             }]),
             this.metricsRegistry.gauge("sessions", "Sessions, connected or resumable", optional(gateway.sessions)),
             this.metricsRegistry.gauge("applications", "Applications with at least one session", optional(gateway.applications)),
-            this.metricsRegistry.gauge("applications_near_limit", "Applications at 80 % or more of Twitch's subscription limit", [{
-                value: gateway.applicationsNearLimit,
-            }]),
+            this.metricsRegistry.gauge("applications_near_limit", "Applications at 80 % or more of Twitch's subscription limit", optional(gateway.applicationsNearLimit)),
         ];
     }
 
