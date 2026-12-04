@@ -8,8 +8,10 @@ ARG BUN_VERSION=1.4.4
 # ================================
 # Stage 1: Build
 # Runs on the build host ($BUILDPLATFORM) and cross-compiles for the target, so multi-arch builds need no QEMU.
+# A glibc image (Debian slim), not Alpine: built on musl, the executable needs the musl loader, which the glibc runtime
+# image below doesn't have ("exec /app/gateway: no such file or directory").
 # ================================
-FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-alpine AS build
+FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-slim AS build
 
 WORKDIR /build
 

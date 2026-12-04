@@ -41,9 +41,10 @@ bun build src/index.ts --compile --target=<bun-linux-x64-baseline|bun-linux-arm6
 
 ## Image (`Dockerfile`)
 
-- Build stage on `$BUILDPLATFORM` (`oven/bun:<BUN_VERSION>-alpine`): `bun install --frozen-lockfile
-  --ignore-scripts`, `bun run typecheck`, `ARG VERSION` → `bun pm pkg set version`, cross-compile by `$TARGETARCH`
-  – multi-arch without QEMU.
+- Build stage on `$BUILDPLATFORM` (`oven/bun:<BUN_VERSION>-slim` – glibc like the runtime image; built on Alpine,
+  the executable needs the musl loader and fails with `exec /app/gateway: no such file or directory`):
+  `bun install --frozen-lockfile --ignore-scripts`, `bun run typecheck`, `ARG VERSION` → `bun pm pkg set version`,
+  cross-compile by `$TARGETARCH` – multi-arch without QEMU.
 - Final stage `gcr.io/distroless/cc-debian13:nonroot`: only `/app/gateway`, `USER nonroot`, `TZ=UTC`,
   `EXPOSE 3000 3001`, `STOPSIGNAL SIGTERM`, `HEALTHCHECK CMD ["/app/gateway", "healthcheck"]` – no shell, no `RUN`.
 - PID 1 is the gateway: SIGTERM runs the shutdown hooks (RECONNECT + 1012, sessions stay resumable). No `tini`.
