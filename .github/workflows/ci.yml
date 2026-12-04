@@ -328,23 +328,30 @@ jobs:
       - name: Start two instances
         run: docker compose up -d --no-build --scale eventsub-gateway=2
 
-      # The Docker healthcheck of the image runs every 30 s – the first result takes about that long.
+      # The Docker health check of the image runs every 30 s – the first result takes about that long.
       - name: Wait until both instances are healthy
         run: |
           set -euo pipefail
           for _ in $(seq 1 60); do
-            mapfile -t containers < <(docker compose ps -q eventsub-gateway)
+            mapfile -t containers < <(docker compose ps -aq eventsub-gateway)
             healthy=0
+            states=()
+            format='{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}'
             for container in "${containers[@]}"; do
-              if [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = "healthy" ]; then
-                healthy=$((healthy + 1))
-              fi
+              state=$(docker inspect -f "$format" "$container")
+              states+=("$state")
+              if [ "$state" = "running/healthy" ]; then healthy=$((healthy + 1)); fi
             done
-            echo "${#containers[@]} container(s), $healthy healthy"
+            echo "${#containers[@]} container(s), $healthy healthy: ${states[*]}"
             if [ "${#containers[@]}" = 2 ] && [ "$healthy" = 2 ]; then exit 0; fi
             sleep 3
           done
           echo "::error::The gateway instances did not become healthy within 3 minutes"
+          # The last health check outputs and the restart count of every instance – the logs follow in the next step.
+          for container in $(docker compose ps -aq eventsub-gateway); do
+            docker inspect -f '{{.Name}} restarts={{.RestartCount}} exit={{.State.ExitCode}}' "$container"
+            docker inspect -f '{{range .State.Health.Log}}{{.ExitCode}}: {{.Output}}{{end}}' "$container" || true
+          done
           exit 1
 
       # least_conn picks at random among the instances with the fewest active requests – one request after another
