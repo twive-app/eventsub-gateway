@@ -1,0 +1,46 @@
+# Load balancer of compose.yml (the `loadbalancer` service): spreads requests and WebSockets over every container of
+# `eventsub-gateway` – with one instance it only forwards. TLS stays with your reverse proxy (docs/SETUP.md, section 5).
+{
+	auto_https off
+	admin off
+	servers {
+		# Your reverse proxy reaches this container via the Docker bridge or a private network – keep the
+		# X-Forwarded-For it sets. A proxy with a public address (e.g. a CDN) needs its ranges added here.
+		trusted_proxies static private_ranges
+	}
+}
+
+(instances) {
+	# A new WebSocket goes to the instance with the fewest open ones.
+	lb_policy least_conn
+	# A request to an instance that just stopped is tried on another one.
+	lb_try_duration 5s
+	fail_duration 10s
+}
+
+# HTTP: webhook callback, /twitch/subscriptions, /health and /metrics – of whichever instance answers.
+:3000 {
+	reverse_proxy {
+		# Every container of the service, looked up again every 5 s – scaling needs no restart.
+		dynamic a {
+			name eventsub-gateway
+			port 3000
+			refresh 5s
+			versions ipv4
+		}
+		import instances
+	}
+}
+
+# WebSocket gateway.
+:3001 {
+	reverse_proxy {
+		dynamic a {
+			name eventsub-gateway
+			port 3001
+			refresh 5s
+			versions ipv4
+		}
+		import instances
+	}
+}

@@ -66,6 +66,7 @@ So change the secret only together with a restart after which your apps' clients
 ```bash
 mkdir eventsub-gateway && cd eventsub-gateway
 curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/compose.yml
+curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/Caddyfile
 curl -fsSL https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/.env.example -o .env
 ```
 
@@ -85,9 +86,13 @@ docker compose logs -f eventsub-gateway     # "Gateway is now running!"
 docker compose ps                           # eventsub-gateway: healthy
 ```
 
-`compose.yml` publishes `3000` and `3001` only on `127.0.0.1` – for a reverse proxy on the same host. Docker bypasses
-host firewalls like ufw, so ports published on all interfaces would be reachable from the internet. Remove the
-`127.0.0.1:` in the `ports` of the gateway service only if there is no proxy, or it runs on another host.
+`compose.yml` starts one gateway instance behind a small load balancer (Caddy, the `loadbalancer` service, configured
+in the `Caddyfile`) – with one instance it only forwards, with more it spreads the clients over them (see
+[several instances](#several-instances)). The load balancer publishes `3000` and `3001` only on `127.0.0.1` – for a
+reverse proxy on the same host. Docker bypasses host firewalls like ufw, so ports published on all interfaces would be
+reachable from the internet. Remove the `127.0.0.1:` in the `ports` of the `loadbalancer` service only if there is no
+proxy, or it runs on another host. Other ports on the host: set `SERVER_PORT` and `GATEWAY_PORT` in `.env` – with
+`compose.yml` they only choose the published ports, inside the containers the gateway keeps `3000` and `3001`.
 
 The bundled Redis has no password and is only reachable inside the compose network – leave `REDIS_USERNAME` and
 `REDIS_PASSWORD` in `.env` empty. To use your own Redis instead, set `REDIS_HOST` (and if needed `REDIS_PORT`,
@@ -120,7 +125,8 @@ reverse proxy:
 2. In `.env`, set `TWITCH_WEBHOOK_CALLBACK_URL=https://<your tunnel>/twitch/webhook/callback` and a
    `TWITCH_WEBHOOK_SECRET` as above.
 3. `docker compose up -d` – the ports are already published on `127.0.0.1` only.
-4. Your app connects to `ws://localhost:3001`; `/health` and `/twitch/subscriptions` are on `http://localhost:3000`.
+4. Your app connects to `ws://localhost:3001`; `/health` and `/twitch/subscriptions` are on `http://localhost:3000`
+   (or the ports set as `GATEWAY_PORT` and `SERVER_PORT` in `.env`).
    The checks in [section 6](#6-check-that-everything-works) work the same with these URLs – the Twitch CLI even
    without a tunnel, as it sends its test events straight to the URL you give it.
 
@@ -220,22 +226,21 @@ comma separated). It reads the header from the right and takes the first address
 Without `TRUSTED_PROXIES`, `X-Forwarded-For` is ignored and every client of the proxy shares the proxy's address – and
 with it the limits below.
 
-Which address to trust depends on how the proxy reaches the gateway:
+**With `compose.yml` there is nothing to set:** the gateway trusts its load balancer (`TRUSTED_PROXIES` in
+`compose.yml`, a value in `.env` doesn't apply), and the load balancer keeps the `X-Forwarded-For` of every proxy
+that reaches it from a private address – a proxy on the host (via the Docker bridge), in another container or in your
+LAN. Only a proxy that connects from a public address (e.g. a CDN straight to the published ports) has to be added to
+`trusted_proxies` in the `Caddyfile`.
 
-| Setup                                            | The gateway sees                                                          | `TRUSTED_PROXIES`                      |
-|--------------------------------------------------|---------------------------------------------------------------------------|----------------------------------------|
-| Proxy on the host, gateway without Docker        | `127.0.0.1` / `::1`                                                       | `127.0.0.1,::1`                        |
-| Proxy on the host, gateway from `compose.yml`    | the gateway of the Docker bridge, e.g. `172.18.0.1` – **not** `127.0.0.1` | `172.16.0.0/12` (or the exact network) |
-| Proxy as a container in the same compose network | the proxy container's address                                             | the network's subnet                   |
+Without Docker, it depends on how the proxy reaches the gateway:
 
-To find the address, start with `LOG_DEBUG=true` and open `https://api.example.com/health` – the log shows
-`GET /health  ip=<address>`. Once `TRUSTED_PROXIES` is right, it shows `ip=<your address> via=<proxy>`. Or look
-up the subnet of the compose network:
+| Setup                                     | The gateway sees       | `TRUSTED_PROXIES`           |
+|-------------------------------------------|------------------------|-----------------------------|
+| Proxy on the same host                    | `127.0.0.1` / `::1`    | `127.0.0.1,::1`             |
+| Proxy or load balancer on another machine | that machine's address | its address (or its subnet) |
 
-```bash
-docker network inspect eventsub-gateway_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
-# 172.18.0.0/16   (the network is called <project>_default, `docker network ls` lists them)
-```
+To check it, start with `LOG_DEBUG=true` and open `https://api.example.com/health` – the log shows
+`GET /health  ip=<address>`. Once the address is passed on, it shows `ip=<your address> via=<proxy>`.
 
 Only trust addresses that nobody but your proxy can connect from. The examples above set `X-Forwarded-For` correctly:
 nginx appends the client's address (`$proxy_add_x_forwarded_for`), Caddy sets it by default.
@@ -284,6 +289,13 @@ for both ports. No sticky sessions are needed:
 - **Monitoring:** `GET /health`, the health push and `GET /metrics` describe the instance that answers – `instanceId`
   tells which one. `gateway.connections` counts its own sockets, `sessions` and `applications` those of all instances.
   Scrape and monitor every instance on its own address, not through the load balancer.
+
+**With `compose.yml`** the load balancer is already there. Set `instances` at the top of `compose.yml` and run
+`docker compose up -d` – or try it with `docker compose up -d --scale eventsub-gateway=3`, which lasts until the next
+`docker compose up -d`. The load balancer looks up the containers every 5 seconds and sends a new WebSocket to the
+instance with the fewest open ones; existing connections stay where they are, so after scaling up the new instances
+fill with new connections only. `GET /health` through the published port answers for one instance, `docker compose
+ps` shows the health of each.
 
 ## 6. Check that everything works
 
@@ -423,6 +435,15 @@ docker compose up -d eventsub-gateway
 The old container gets SIGTERM: it sends RECONNECT to every client, keeps their sessions resumable in Redis and exits
 within a few seconds. The clients connect to the new one, RESUME and get the events they missed. Without Docker:
 replace the executable and `sudo systemctl restart eventsub-gateway`.
+
+With several instances in `compose.yml`, `docker compose up -d` replaces all of them at once – like a single instance.
+To replace them without a gap, the [docker rollout](https://github.com/wowu/docker-rollout) plugin starts as many new
+instances as are running, waits until they are healthy and only then stops the old ones:
+
+```bash
+docker compose pull eventsub-gateway
+docker rollout eventsub-gateway
+```
 
 With [several instances](#several-instances), update them one after another: each one's clients RESUME on the others
 meanwhile, nothing is missed. That works as long as both versions share the same cluster protocol – the release notes

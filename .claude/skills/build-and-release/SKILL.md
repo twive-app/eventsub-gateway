@@ -52,11 +52,15 @@ bun build src/index.ts --compile --target=<bun-linux-x64-baseline|bun-linux-arm6
 
 ## `compose.yml` and the Pelican egg
 
-- `compose.yml`: an `x-common` block with commented gateway settings and the Redis choice (`REDIS_HOST` empty in
-  `.env` → the bundled `redis` service), then the services: `eventsub-gateway` (also the fixed `container_name`,
-  read-only with tmpfs, healthcheck) and `redis` with AOF. Renaming a service orphans the container of existing
-  installs (`--remove-orphans`, mention it in the release notes). A value under `environment` overrides `.env` – an
-  empty one would hide the `.env` value.
+- `compose.yml`: an `x-common` block with the number of `instances`, commented gateway settings and the Redis choice
+  (`REDIS_HOST` empty in `.env` → the bundled `redis` service), then the services: `eventsub-gateway` (no
+  `container_name` and no `ports` so it can scale – `deploy.replicas: *instances`, `TRUSTED_PROXIES` of the compose
+  network, read-only with tmpfs, healthcheck), `loadbalancer` (Caddy, publishes both ports on `127.0.0.1` – the
+  host ports from `SERVER_PORT`/`GATEWAY_PORT` in `.env`, inside the containers fixed `3000`/`3001` –, mounts the
+  `Caddyfile` next to it – dynamic A upstreams of the service, `least_conn`) and `redis` with AOF. Operators
+  download `compose.yml` and `Caddyfile` together (README, `docs/SETUP.md` section 4). Dependabot updates the Caddy
+  and Redis images. Renaming a service orphans the container of existing installs (`--remove-orphans`, mention it in
+  the release notes). A value under `environment` overrides `.env` – an empty one would hide the `.env` value.
 - `pelican/egg-eventsub-gateway.yaml`: every operator variable (`env_variable`, default, rules, `user_editable`), the
   primary allocation as `SERVER_PORT`; see `docs/SETUP.md` → Pelican Panel.
 

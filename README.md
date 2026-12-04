@@ -40,7 +40,7 @@ You run the gateway once, on your server or your own computer. Every app that co
 and secret: the gateway sets up a conduit for it, subscribes to the events of every user who authorizes the app and
 forwards them over the WebSocket – the app needs no webhook endpoint, no conduit and no subscription calls of its own.
 One instance is enough for most; for more connections or no downtime on updates, run
-[several instances](docs/SETUP.md#several-instances) behind a load balancer on the same Redis.
+[several instances](docs/SETUP.md#several-instances) on the same Redis – `compose.yml` scales with one number.
 
 ## Quick start
 
@@ -49,13 +49,15 @@ You need a server with Docker, a domain with a reverse proxy (TLS) in front of t
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/compose.yml
+curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/Caddyfile
 curl -fsSL https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/.env.example -o .env
 # .env: TWITCH_WEBHOOK_CALLBACK_URL=https://api.example.com/twitch/webhook/callback, TWITCH_WEBHOOK_SECRET=…
 docker compose up -d
 ```
 
-This starts the gateway (`ghcr.io/twive-app/eventsub-gateway:latest`) and a Redis with persistence. The ports `3000`
-(webhook, HTTP endpoints, `/health`) and `3001` (WebSocket) listen on `127.0.0.1` for your reverse proxy – the
+This starts the gateway (`ghcr.io/twive-app/eventsub-gateway:latest`) behind a small load balancer and a Redis with
+persistence. The ports `3000` (webhook, HTTP endpoints, `/health`) and `3001` (WebSocket) listen on `127.0.0.1` for
+your reverse proxy – the
 [setup guide](docs/SETUP.md) walks through the proxy, checking the setup and connecting the first app. Standalone
 executables for Linux are attached to every [release](https://github.com/twive-app/eventsub-gateway/releases), and for
 the [Pelican Panel](https://pelican.dev) there is an [egg](pelican/egg-eventsub-gateway.yaml)

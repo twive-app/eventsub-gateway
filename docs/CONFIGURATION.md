@@ -49,7 +49,9 @@ Requirements and key layout: [Redis](#redis).
 
 ### HTTP server
 
-Webhook callback, `/twitch/subscriptions`, `/health` and `/metrics`.
+Webhook callback, `/twitch/subscriptions`, `/health` and `/metrics`. With `compose.yml`, `SERVER_PORT` and
+`GATEWAY_PORT` choose the ports on the host – inside the containers the gateway keeps `3000` and `3001` on `0.0.0.0`
+for its load balancer, which also sets `TRUSTED_PROXIES` itself.
 
 | Variable          | Default   | Description                                                                                                                                                                                    |
 |-------------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

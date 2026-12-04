@@ -1,4 +1,5 @@
-# EventSub Gateway powered by twive.app – Redis + gateway for self-hosting and local development.
+# EventSub Gateway powered by twive.app – Redis + gateway for self-hosting and local development. The Caddyfile (load
+# balancer) belongs next to this file.
 #   cp .env.example .env    # fill in the REQUIRED block (TWITCH_WEBHOOK_*), secrets stay in .env
 #   docker compose up -d     # published image; `docker compose up --build` builds this repository instead
 #
@@ -7,6 +8,11 @@
 # bundled Redis when .env leaves them empty. All variables are listed in .env.example and the README.
 
 x-common:
+  # How many gateway instances run behind the bundled load balancer – they share Redis and act as one gateway (see
+  # "Several instances" in docs/SETUP.md). `docker compose up -d --scale eventsub-gateway=3` changes it until the next
+  # `docker compose up -d`; set it here to keep it.
+  instances: &instances 1
+
   eventsub-gateway:
     &eventsub-gateway-environment
     ENVIRONMENT: "prod"
@@ -14,7 +20,6 @@ x-common:
     LOG_DEBUG: "false"
     # LOG_FORMAT: "pretty"                         # log format: pretty or json
     # Required and therefore not set here – they come from .env: TWITCH_WEBHOOK_CALLBACK_URL, TWITCH_WEBHOOK_SECRET.
-    # TRUSTED_PROXIES: "172.16.0.0/12"           # a reverse proxy on this host reaches the gateway via the Docker bridge
     # GATEWAY_RESUME_TIMEOUT: "120000"          # how long disconnected sessions stay resumable (ms)
     # GATEWAY_REPLAY_BUFFER_SIZE: "500"
 
@@ -39,20 +44,26 @@ x-common:
 #
 
 services:
+  # No container_name and no ports: several containers of this service can't share them. The load balancer publishes
+  # the ports; the containers are called <folder>-eventsub-gateway-<n>, `docker compose logs eventsub-gateway` shows
+  # all of them.
   eventsub-gateway:
     image: ghcr.io/twive-app/eventsub-gateway:latest
-    # A fixed name instead of <folder>-eventsub-gateway-1 – another copy of this file on the host needs another name.
-    container_name: eventsub-gateway
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
       <<: [*eventsub-gateway-environment, *redis-environment]
-    # Bound to localhost for a reverse proxy on the same host – Docker bypasses host firewalls like ufw, so published
-    # ports would be reachable from the internet. Remove `127.0.0.1:` only if there is no proxy, or it runs on another host.
-    ports:
-      - "127.0.0.1:3000:3000"   # HTTP: webhook callback, GET /health, GET /metrics (with METRICS_TOKEN in .env)
-      - "127.0.0.1:3001:3001"   # WebSocket gateway – clients connect here (behind your domain / reverse proxy)
+      # Every request comes from the load balancer in this network – it passes the client's address on.
+      TRUSTED_PROXIES: "172.16.0.0/12,192.168.0.0/16"
+      # Inside the container the ports are fixed – the Caddyfile forwards to them. SERVER_PORT and GATEWAY_PORT in
+      # .env choose the ports on the host instead (`ports` of the load balancer).
+      SERVER_HOST: "0.0.0.0"
+      SERVER_PORT: "3000"
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "3001"
+    deploy:
+      replicas: *instances
     read_only: true
     tmpfs:
       - /tmp
@@ -60,6 +71,23 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+
+  # Spreads requests and WebSockets over every container of `eventsub-gateway` (configured in the Caddyfile) – with one
+  # instance it only forwards. TLS stays with your reverse proxy (docs/SETUP.md, section 5).
+  loadbalancer:
+    image: caddy:2.11.7-alpine
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro   # next to this file – download it together with compose.yml
+    # Bound to localhost for a reverse proxy on the same host – Docker bypasses host firewalls like ufw, so published
+    # ports would be reachable from the internet. Remove `127.0.0.1:` only if there is no proxy, or it runs on another
+    # host.
+    # The host ports come from SERVER_PORT and GATEWAY_PORT in .env (default 3000 and 3001).
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-3000}:3000"    # HTTP: webhook callback, GET /health, GET /metrics
+      - "127.0.0.1:${GATEWAY_PORT:-3001}:3001"   # WebSocket gateway – clients connect here (through your reverse proxy)
+    depends_on:
+      - eventsub-gateway
 
   # Bundled Redis, used while REDIS_HOST in .env is empty. No password: reachable only inside the compose network (no
   # `ports:`) – leave REDIS_USERNAME and REDIS_PASSWORD in .env empty then, otherwise the connection fails (AUTH without
