@@ -8,6 +8,7 @@ speak, see [`GATEWAY.md`](GATEWAY.md); every variable is listed in [`CONFIGURATI
 - [3. Webhook secret](#3-webhook-secret)
 - [4. Start with Docker Compose](#4-start-with-docker-compose)
 - [5. Reverse proxy and TLS](#5-reverse-proxy-and-tls)
+  - [Several instances](#several-instances)
 - [6. Check that everything works](#6-check-that-everything-works)
 - [7. Connect an app](#7-connect-an-app)
 - [8. Without Docker](#8-without-docker)
@@ -31,6 +32,11 @@ The gateway listens on two ports:
 
 Neither port should be reachable directly from the internet – put both behind a reverse proxy that terminates TLS.
 Redis is never public.
+
+**One instance or several:** one instance is enough for most setups and is what `compose.yml` starts by default.
+Several instances on the same Redis act as one gateway – for more connections, or for updates and crashes without a
+gap. Where the setup differs, this guide says so under **One instance** and **Several instances**; how the instances
+work together is described in [several instances](#several-instances).
 
 ## 2. Requirements
 
@@ -86,13 +92,18 @@ docker compose logs -f eventsub-gateway     # "Gateway is now running!"
 docker compose ps                           # eventsub-gateway: healthy
 ```
 
-`compose.yml` starts one gateway instance behind a small load balancer (Caddy, the `loadbalancer` service, configured
-in the `Caddyfile`) – with one instance it only forwards, with more it spreads the clients over them (see
-[several instances](#several-instances)). The load balancer publishes `3000` and `3001` only on `127.0.0.1` – for a
-reverse proxy on the same host. Docker bypasses host firewalls like ufw, so ports published on all interfaces would be
-reachable from the internet. Remove the `127.0.0.1:` in the `ports` of the `loadbalancer` service only if there is no
-proxy, or it runs on another host. Other ports on the host: set `SERVER_PORT` and `GATEWAY_PORT` in `.env` – with
-`compose.yml` they only choose the published ports, inside the containers the gateway keeps `3000` and `3001`.
+`compose.yml` puts a small load balancer in front of the gateway (Caddy, the `loadbalancer` service, configured in
+the `Caddyfile`):
+
+- **One instance** (default, `instances: 1` at the top of `compose.yml`): the load balancer only forwards.
+- **Several instances:** raise `instances` – the load balancer spreads the clients over them, see
+  [several instances](#several-instances).
+
+The load balancer publishes `3000` and `3001` only on `127.0.0.1` – for a reverse proxy on the same host. Docker
+bypasses host firewalls like ufw, so ports published on all interfaces would be reachable from the internet. Remove the
+`127.0.0.1:` in the `ports` of the `loadbalancer` service only if there is no proxy, or it runs on another host. Other
+ports on the host: set `SERVER_PORT` and `GATEWAY_PORT` in `.env` – with `compose.yml` they only choose the published
+ports, inside the containers the gateway keeps `3000` and `3001`.
 
 The bundled Redis has no password and is only reachable inside the compose network – leave `REDIS_USERNAME` and
 `REDIS_PASSWORD` in `.env` empty. To use your own Redis instead, set `REDIS_HOST` (and if needed `REDIS_PORT`,
@@ -248,13 +259,11 @@ nginx appends the client's address (`$proxy_add_x_forwarded_for`), Caddy sets it
 ### Connection limits
 
 The gateway protects itself – and Twitch, which throttles the server's IP for **every** app when it gets too many
-token requests – with limits per client address. They count on every instance together (in Redis); while Redis is
-unreachable each instance counts on its own:
+token requests – with limits per client address:
 
 - **`GATEWAY_MAX_CONNECTIONS_PER_IP`** (default `100`) simultaneous connections; further ones are closed with `4007`.
   Raise it if many clients run behind one address – e.g. a bot with many shards on one server, or several apps
-  behind a NAT. `GATEWAY_MAX_CONNECTIONS` (default unlimited) caps all connections of one instance together – it
-  protects the process, so it counts per instance.
+  behind a NAT. `GATEWAY_MAX_CONNECTIONS` (default unlimited) caps all connections of the gateway process together.
 - **`GATEWAY_AUTH_FAILURE_LIMIT`** (default `10`) failed IDENTIFY/RESUME (wrong client secret, unknown `botUserId`)
   within `GATEWAY_AUTH_FAILURE_WINDOW_MS` (default 10 minutes). After that, every connection from the address is
   closed with `4007` until the window ends; the log shows one warning per address and window. A secret Twitch
@@ -267,6 +276,10 @@ get larger networks (a shorter prefix such as `56` or `48`).
 
 Without a correct `TRUSTED_PROXIES` all clients behind your proxy count as one address, so a single misconfigured app
 could lock out every other one.
+
+**Several instances:** the limits per address (`GATEWAY_MAX_CONNECTIONS_PER_IP`, `GATEWAY_AUTH_FAILURE_LIMIT`) count
+on all instances together, in Redis – while Redis is unreachable, each instance counts on its own.
+`GATEWAY_MAX_CONNECTIONS` protects the process and stays per instance.
 
 ### Several instances
 
@@ -286,11 +299,10 @@ for both ports. No sticky sessions are needed:
   stops if one differs (see [updating](#9-updating)).
 - **A crashed instance:** within about 30 seconds its sessions become resumable and its connections stop counting
   against `GATEWAY_MAX_CONNECTIONS_PER_IP`; its clients reconnect to the others.
-- **Monitoring:** `GET /health`, the health push and `GET /metrics` describe the instance that answers – `instanceId`
-  tells which one. `gateway.connections` and the counters are that instance's own; `sessions`, `applications` and
-  `applicationsNearLimit` count the whole gateway, so every instance reports the same – summed over the instances
-  they count twice. Watch every instance on its own address, not through the load balancer; a `HEALTH_PUSH_URL` that
-  every instance calls only tells that at least one of them runs. See [monitoring](#10-monitoring).
+- **Monitoring:** every instance answers `GET /health` and `GET /metrics` for itself – watch each one on its own,
+  not through the load balancer. See [monitoring](#10-monitoring).
+
+Where the instances run decides how you start them and what balances the load:
 
 **With `compose.yml`** the load balancer is already there. Set `instances` at the top of `compose.yml` and run
 `docker compose up -d` – or try it with `docker compose up -d --scale eventsub-gateway=3`, which lasts until the next
@@ -298,15 +310,8 @@ for both ports. No sticky sessions are needed:
 instance with the fewest open ones; existing connections stay where they are, so after scaling up the new instances
 fill with new connections only.
 
-The instances have no ports of their own: `GET /health` and `GET /metrics` through the published ports answer for
-whichever instance the load balancer picks. Watch them like this:
-
-- **Health of each instance:** `docker compose ps` – the Docker health check of every container (`healthy`,
-  `unhealthy`), and a crashed one shows up as restarting.
-- **Metrics of each instance:** a Prometheus in the same compose network finds every container by its service name –
-  see [Prometheus](#prometheus).
-- **Health push:** `HEALTH_PUSH_URL` from `.env` applies to every instance, so the push only says that at least one
-  instance runs – a stopped or unhealthy instance doesn't show up while another one still reports.
+**Without Docker** every instance is a systemd service of its own with its own ports – see
+[several instances without Docker](#several-instances-without-docker). Your reverse proxy balances them.
 
 **In the Pelican Panel** every instance is a server of its own, behind your reverse proxy – see
 [several instances in the panel](#several-instances-in-the-panel).
@@ -439,7 +444,37 @@ sudo systemctl enable --now eventsub-gateway
 journalctl -u eventsub-gateway -f
 ```
 
+### Several instances without Docker
+
+On one host, every instance needs its own ports. A template unit runs them side by side: the shared configuration
+stays in `/etc/eventsub-gateway.env`, each instance adds its ports in a file of its own (values there win).
+`/etc/systemd/system/eventsub-gateway@.service` – the unit above with these lines changed:
+
+```ini
+[Unit]
+Description=EventSub Gateway (instance %i)
+
+[Service]
+EnvironmentFile=/etc/eventsub-gateway.env
+EnvironmentFile=/etc/eventsub-gateway-%i.env
+```
+
+```bash
+printf 'SERVER_PORT=3000\nGATEWAY_PORT=3001\n' | sudo tee /etc/eventsub-gateway-1.env
+printf 'SERVER_PORT=3002\nGATEWAY_PORT=3003\n' | sudo tee /etc/eventsub-gateway-2.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now eventsub-gateway@1 eventsub-gateway@2
+journalctl -u 'eventsub-gateway@*' -f
+```
+
+Put all ports behind your reverse proxy with several upstreams – the Caddy and Nginx examples in
+[several instances in the panel](#several-instances-in-the-panel) work the same way. On several hosts, each one runs
+the plain unit above; they share the Redis, which then has to be reachable from all of them (with a password, and TLS
+outside a private network).
+
 ## 9. Updating
+
+**One instance:**
 
 ```bash
 docker compose pull eventsub-gateway
@@ -447,26 +482,33 @@ docker compose up -d eventsub-gateway
 ```
 
 The old container gets SIGTERM: it sends RECONNECT to every client, keeps their sessions resumable in Redis and exits
-within a few seconds. The clients connect to the new one, RESUME and get the events they missed. Without Docker:
-replace the executable and `sudo systemctl restart eventsub-gateway`.
+within a few seconds. The clients connect to the new one, RESUME and get the events they missed – they are offline
+for the few seconds in between. Without Docker: replace the executable and `sudo systemctl restart eventsub-gateway`.
 
-With several instances in `compose.yml`, `docker compose up -d` replaces all of them at once – like a single instance.
-To replace them without a gap, the [docker rollout](https://github.com/wowu/docker-rollout) plugin starts as many new
-instances as are running, waits until they are healthy and only then stops the old ones:
+**Several instances:** update them one after another – each one's clients RESUME on the others meanwhile, nothing is
+missed. A stopping instance accepts no new connections, so the load balancer sends the reconnecting clients to the
+other instances.
 
-```bash
-docker compose pull eventsub-gateway
-docker rollout eventsub-gateway
-```
+- **`compose.yml`:** `docker compose up -d` replaces all instances at once – like one instance. Without a gap, the
+  [docker rollout](https://github.com/wowu/docker-rollout) plugin starts as many new instances as are running, waits
+  until they are healthy and only then stops the old ones:
+  ```bash
+  docker compose pull eventsub-gateway
+  docker rollout eventsub-gateway
+  ```
+- **Without Docker:** replace the executable, then `sudo systemctl restart eventsub-gateway@1`, wait until it is
+  healthy, then the next one.
+- **Pelican Panel:** restart the servers one after another.
 
-With [several instances](#several-instances), update them one after another: each one's clients RESUME on the others
-meanwhile, nothing is missed. A stopping instance accepts no new connections, so the load balancer sends the
-reconnecting clients to the other instances. That works as long as both versions share the same cluster protocol –
-the release notes say when a major version raises it. Then stop every instance first and start the new ones after: an
-instance refuses to start next to one with another cluster protocol (exit code 1, error `Another gateway version runs
-on this Redis database`) and Docker or systemd keep restarting it until the old ones are gone. A gateway version from
-before several instances were supported can't be detected – stop it before the first new one starts. To pin a
-version, use the image tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
+That works as long as both versions share the same cluster protocol – the release notes say when a major version
+raises it. Then stop every instance first and start the new ones after: an instance refuses to start next to one
+with another cluster protocol (exit code 1, error `Another gateway version runs on this Redis database`) and Docker or
+systemd keep restarting it until the old ones are gone. The data in Redis keeps the protocol it was written with, so
+a version with another one doesn't start on it either (`The data in this Redis database is from another gateway
+version`) – the release notes of such a version say how its data is migrated. A gateway version from before several
+instances were supported can't be detected – stop it before the first new one starts.
+
+To pin a version, use the image tag `vX.Y.Z` instead of `latest` (see [image tags](#image-tags)).
 
 ### Image tags
 
@@ -552,7 +594,7 @@ subscription it creates and checks every app hourly (on one instance): from 80 %
 error (new subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
 `applicationsNearLimit` counts the apps at 80 % or more – of the whole gateway, kept in Redis, `null` while Redis is
 unreachable; it never makes the gateway unhealthy. `instanceId` is a random id every start of the gateway gets – the
-start log shows it as well. With [several instances](#several-instances) every instance answers for itself.
+start log shows it as well.
 
 The gateway works with any uptime monitor – pull (`GET /health`) or push (`HEALTH_PUSH_URL`). With
 [Uptime Kuma](https://github.com/louislam/uptime-kuma):
@@ -573,10 +615,19 @@ only its host; use `HEALTH_PUSH_URL_FILE` to keep it in a Docker secret.
 The Docker image also has a `HEALTHCHECK` (`/app/gateway healthcheck` asks `GET /health`; `docker compose ps` shows
 `healthy`).
 
-**With [several instances](#several-instances)** each one answers `GET /health` and `GET /metrics` for itself, and
-through a load balancer you only reach the one it picks. With `compose.yml` the instances have no ports of their own:
-`docker compose ps` shows the health of every container, and Prometheus scrapes each one inside the compose network
-(below). A health push that every instance sends to the same URL only means that at least one instance runs.
+**One instance:** everything above works through your reverse proxy – `https://<host>/health`, one push URL.
+
+**Several instances:** each one answers `GET /health` and `GET /metrics` for itself (`instanceId` tells which), and
+through a load balancer you only reach the one it picks. `gateway.connections` belongs to the instance that answers;
+`sessions`, `applications` and `applicationsNearLimit` count the whole gateway, so every instance reports the same.
+
+- **`compose.yml`:** the instances have no ports of their own. `docker compose ps` shows the health of every container
+  (a crashed one shows up as restarting), and Prometheus scrapes each one inside the compose network (below).
+  `HEALTH_PUSH_URL` from `.env` applies to every instance, so the push only says that at least one instance runs – a
+  stopped or unhealthy instance doesn't show up while another one still reports.
+- **Without Docker and in the Pelican Panel:** every instance has its own ports – watch each one on its own address,
+  and give each one its own push URL (in its own env file or server variables); then a stopped instance shows up at
+  once.
 
 ### Prometheus
 
@@ -595,12 +646,17 @@ scrape_configs:
       - targets: ["api.example.com"]
 ```
 
-**Several instances with `compose.yml`:** scraped through the published port, every scrape reaches a different
-instance. Run Prometheus in the compose network instead and let it look up the containers of the `eventsub-gateway`
-service – Docker's DNS answers the service name with the address of every container, so a scaled-up instance is
-found on its own. Put this into a folder of its own (another folder is another compose project) and join the network
-of the gateway, `<project>_default` – the project is the folder that holds `compose.yml`, e.g.
-`eventsub-gateway_default` (`docker network ls` lists it):
+**One instance:** the configuration above.
+
+**Several instances without Docker or in the Pelican Panel:** one target per instance, on its own port (e.g.
+`targets: ["10.0.0.5:3000", "10.0.0.5:3002"]` with `scheme: http` inside your network).
+
+**Several instances with `compose.yml`:** scraped through the published port, every scrape reaches a different instance.
+Run Prometheus in the compose network instead and let it look up the containers of the `eventsub-gateway` service –
+Docker's DNS answers the service name with the address of every container, so a scaled-up instance is found on its own.
+Put this into a folder of its own (another folder is another compose project) and join the network of the gateway,
+`<project>_default` – the project is the folder that holds `compose.yml`, e.g. `eventsub-gateway_default`
+(`docker network ls` lists it):
 
 ```yaml
 # compose.yml of Prometheus – start it after the gateway: docker compose up -d
@@ -678,8 +734,10 @@ left out.
 
 **The gateway doesn't start.** It exits with code 1 and one message naming every variable that is missing or invalid,
 e.g. `missing required variables: TWITCH_WEBHOOK_CALLBACK_URL, TWITCH_WEBHOOK_SECRET (or TWITCH_WEBHOOK_SECRET_FILE)`.
-Look at `docker compose logs eventsub-gateway`. `Another gateway version runs on this Redis database, stop it first`
-lists the running instances with another cluster protocol – stop them, see [updating](#9-updating).
+Look at `docker compose logs eventsub-gateway`. With several instances, `Another gateway version runs on this Redis
+database, stop it first` lists the running instances with another cluster protocol – stop them, see
+[updating](#9-updating). `The data in this Redis database is from another gateway version` means the data was written
+by a version with another cluster protocol – see the release notes of the version you started.
 
 **Clients are closed with `4004`.** The reason says what's wrong: `Invalid clientId or clientSecret` – the app's client
 id/secret from the Twitch Developer Console (not the webhook secret); `Invalid botUserId` – the user id doesn't exist.
@@ -756,7 +814,7 @@ this egg – the load balancer is your reverse proxy outside the panel:
 
 1. **Create the servers** from the egg, each with its own two allocations. Enter the same Redis (host, port, database,
    *Redis key prefix*), the same *Webhook callback URL* and the same *Webhook secret* in all of them. With Redis ACLs,
-   the Redis user also needs `+@pubsub` and the channels `&cluster:*` (with a key prefix `&<prefix>:cluster:*`,
+   the Redis user also needs `+@pubsub` and the channels `&instance:*` (with a key prefix `&<prefix>:instance:*`,
    see [Redis](CONFIGURATION.md#redis)).
 2. **Put every allocation behind your reverse proxy** – one upstream per port, the new WebSocket to the server with
    the fewest connections. Caddy:
