@@ -94,6 +94,15 @@ Explained in [inactive apps](SETUP.md#inactive-apps).
 | `GATEWAY_INACTIVE_APP_DAYS`  | `30`    | Days without any connected client after which an app's conduit and with it all its subscriptions are deleted – the next IDENTIFY sets everything up again (0 = never) |
 | `GATEWAY_APP_RETENTION_DAYS` | `180`   | Days without any connected client after which an app is removed from Redis completely, authorized users included (0 = never, otherwise ≥ `GATEWAY_INACTIVE_APP_DAYS`) |
 
+### Twitch rate limit
+
+Explained in [Twitch's rate limit](SETUP.md#twitchs-rate-limit).
+
+| Variable                    | Default | Description                                                                                                                          |
+|-----------------------------|---------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `TWITCH_RATE_LIMIT_RESERVE` | `100`   | Points of each app's request bucket that background work leaves to IDENTIFY, RESUME and `/twitch/subscriptions` (≥ 0, < 800 × share) |
+| `TWITCH_RATE_LIMIT_SHARE`   | `1`     | Part of the bucket the gateway uses at all (> 0, ≤ 1) – `0.75` leaves 200 of the 800 points a minute to the developer's calls        |
+
 ### Monitoring
 
 Explained in [monitoring](SETUP.md#10-monitoring).
@@ -114,7 +123,7 @@ Explained in [monitoring](SETUP.md#10-monitoring).
 ## Redis
 
 The gateway uses Redis as its only datastore – applications with their tokens, users, public subscriptions and
-subscription usage at Twitch, sessions and connections, the running instances and their locks.
+subscription usage and request bucket at Twitch, sessions and connections, the running instances and their locks.
 
 - Use Redis ≥ 7.2 **with persistence** (AOF: `appendonly yes`, `appendfsync everysec`). Without it a Redis restart
   forgets every application: each app gets a new conduit on its next IDENTIFY, and the gateway takes the users and
@@ -152,6 +161,7 @@ JSON values are readable as they are.
 | `app:<clientId>:revocation:<userId>`        | string  | 1 h                     | When a user revoked the application                                    |
 | `app:<clientId>:subscriptions`              | hash    | –                       | Public subscriptions the application requested                         |
 | `app:<clientId>:usage`                      | JSON    | 2 h, renewed hourly     | Subscription usage at Twitch and its limit level                       |
+| `app:<clientId>:rate-limit`                 | hash    | 10 min, renewed         | Twitch's request bucket of the app: points left, when, bucket size     |
 | `app:<clientId>:sessions`                   | set     | –                       | Session ids of the application                                         |
 | `app:<clientId>:session:<sessionId>`        | JSON    | resume timeout, renewed | Session: events, connection, instance                                  |
 | `app:<clientId>:session:<sessionId>:seq`    | string  | resume timeout, renewed | Last sequence number of the session                                    |

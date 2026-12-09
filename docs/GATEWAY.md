@@ -286,6 +286,13 @@ What else to know:
 
 Store `sessionId` and the last `s` you received – you need both to RESUME.
 
+**Rate limit:** with `application.accessToken` you share Twitch's request bucket of your client id with the gateway –
+800 points a minute for all app access tokens of the client id together, a second app token adds none. The gateway
+paces itself and waits when you have used the bucket up, so heavy use of it slows down subscribing your users. For
+many calls of your own, use user access tokens where the endpoint allows it (Twitch counts them per user), or ask the
+operator to lower `TWITCH_RATE_LIMIT_SHARE` – it keeps part of the bucket free for you (see
+[Twitch's rate limit](SETUP.md#twitchs-rate-limit)).
+
 ### DISPATCH events
 
 Every EventSub subscription type becomes an event name: upper case, dots replaced by underscores.

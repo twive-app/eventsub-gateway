@@ -295,6 +295,8 @@ for both ports. No sticky sessions are needed:
   buffer with its next heartbeat at the latest.
 - **Background work** – the conduit check, the inactivity cleanup, setting up an app, one user's subscriptions – runs
   on one instance at a time (locks in Redis). Token renewal (`RECONNECT`) runs on every instance for its own clients.
+- **Twitch's rate limit:** the instances share one request bucket per app in Redis, so together they never send more
+  than Twitch allows – see [Twitch's rate limit](#twitchs-rate-limit).
 - **Versions:** all instances must speak the same cluster protocol – a new one checks the running ones on start and
   stops if one differs (see [updating](#9-updating)).
 - **A crashed instance:** within about 30 seconds its sessions become resumable and its connections stop counting
@@ -385,6 +387,43 @@ use, however long it lasts):
 The gateway needs a valid app access token to delete a conduit. If it has none, it refuses the app's webhooks (`410`)
 instead; Twitch then disables the conduit's shard and deletes the conduit itself after 72 hours. `0` turns either
 step off.
+
+### Twitch's rate limit
+
+Twitch gives every app a bucket of **800 points** for Helix calls with its app access token, refilled evenly over a
+minute – about one point every 75 ms; a call costs 1 point. The bucket belongs to the client id, so every gateway
+instance **and the developer** take from the same one: READY hands the app the same token for its own Helix calls.
+An empty bucket answers `429` until it refills.
+
+The gateway paces itself instead of running into it:
+
+- **One bucket per app in Redis**, counted on Redis's clock and shared by every instance. Before every Helix call the
+  gateway takes the points – or waits until there are enough. After every response it lowers the bucket to Twitch's
+  `Ratelimit-Remaining`, so the developer's own calls count too, and takes over another `Ratelimit-Limit` if Twitch
+  reports one. While Redis is unreachable every instance counts on a bucket of its own.
+- **Two priorities.** *Interactive* is what someone waits for: IDENTIFY and RESUME (bot check, conduit, authorization
+  subscriptions) and `/twitch/subscriptions`. *Background* is everything else: subscribing a user on a grant, resyncs,
+  restoring the users and public subscriptions on a new conduit, the reconcile after a bot or `subscriptionTypes`
+  change, the conduit check, the limit check and the cleanup. Background work stops at
+  **`TWITCH_RATE_LIMIT_RESERVE`** points (default `100`) – the rest is kept for interactive calls, so an IDENTIFY
+  gets through while thousands of users are being subscribed.
+- **Waiting, not failing.** Background work waits as long as it takes – the rate limit never causes
+  `SUBSCRIPTION_FAILED`. A `429` that comes anyway (e.g. the developer used up the bucket) is waited out too; an
+  interactive call gives up after 3 tries – the client gets `INVALID_SESSION` "try again later". On shutdown every
+  wait ends at once.
+- **`TWITCH_RATE_LIMIT_SHARE`** (default `1`) is the part of the bucket the gateway uses at all: `0.75` makes its
+  bucket 600 points, refilled at 600 a minute, and keeps the other 200 free for the developer's own calls. The
+  reserve counts within that part. Twitch has one bucket for all app access tokens of a client id – a second app
+  token doesn't add points. Calls with a **user** access token count against a bucket per user instead, so large apps
+  should make their own calls with user tokens where the endpoint allows it, and otherwise lower the share.
+
+**Large apps take time.** Every user subscription is one call: 100,000 streamers × 5 types are 500,000 calls – at 800
+a minute that is **more than 10 hours** (with the default reserve, background work gets the full refill but no
+burst; with `TWITCH_RATE_LIMIT_SHARE=0.5` it is more than 20 hours). This applies whenever the gateway subscribes
+everyone again: a new conduit (after a Redis loss, a conduit Twitch deleted, an app back from
+[inactivity](#inactive-apps)) and a reconcile after a bot or `subscriptionTypes` change. New grants queue behind it.
+An IDENTIFY that creates a new conduit restores every user before READY, so it waits that long as well; the log shows
+`Twitch's request bucket is low, background work waits` once a minute per app while background work is held back.
 
 ## 8. Without Docker
 
@@ -581,7 +620,8 @@ The Redis check is a real `PING` (1 s timeout); the gateway check tells whether 
       "connections": 3,
       "sessions": 5,
       "applications": 2,
-      "applicationsNearLimit": 0
+      "applicationsNearLimit": 0,
+      "applicationsRateLimited": 0
   }
 }
 ```
@@ -593,8 +633,10 @@ as well. The gateway reads the cost from every
 subscription it creates and checks every app hourly (on one instance): from 80 % on it logs a warning, at 100 % an
 error (new subscriptions then fail, see `SUBSCRIPTION_FAILED` in [`GATEWAY.md`](GATEWAY.md#subscription_failed)).
 `applicationsNearLimit` counts the apps at 80 % or more – of the whole gateway, kept in Redis, `null` while Redis is
-unreachable; it never makes the gateway unhealthy. `instanceId` is a random id every start of the gateway gets – the
-start log shows it as well.
+unreachable; it never makes the gateway unhealthy. `applicationsRateLimited` counts the apps whose
+[request bucket](#twitchs-rate-limit) is below `TWITCH_RATE_LIMIT_RESERVE` right now – their background work waits;
+also from Redis and only informational. `instanceId` is a random id every start of the gateway gets – the start log
+shows it as well.
 
 The gateway works with any uptime monitor – pull (`GET /health`) or push (`HEALTH_PUSH_URL`). With
 [Uptime Kuma](https://github.com/louislam/uptime-kuma):
@@ -619,7 +661,8 @@ The Docker image also has a `HEALTHCHECK` (`/app/gateway healthcheck` asks `GET 
 
 **Several instances:** each one answers `GET /health` and `GET /metrics` for itself (`instanceId` tells which), and
 through a load balancer you only reach the one it picks. `gateway.connections` belongs to the instance that answers;
-`sessions`, `applications` and `applicationsNearLimit` count the whole gateway, so every instance reports the same.
+`sessions`, `applications`, `applicationsNearLimit` and `applicationsRateLimited` count the whole gateway, so every
+instance reports the same.
 
 - **`compose.yml`:** the instances have no ports of their own. `docker compose ps` shows the health of every container
   (a crashed one shows up as restarting), and Prometheus scrapes each one inside the compose network (below).
@@ -694,20 +737,22 @@ scrape_configs:
 ```
 
 Every instance becomes a target of its own (`instance` = container address:3000). `connections` and the counters
-belong to each instance – add them up with `sum()`. `sessions`, `applications` and `applications_near_limit` count the
-whole gateway and are the same on every instance – take `max()`, a `sum()` counts them once per instance.
+belong to each instance – add them up with `sum()`. `sessions`, `applications`, `applications_near_limit` and
+`applications_rate_limited` count the whole gateway and are the same on every instance – take `max()`, a `sum()`
+counts them once per instance.
 
 Every metric starts with `eventsub_gateway_`. Gauges (read on every scrape, the same values as `GET /health`):
 
-| Metric                     | Description                                                                                        |
-|----------------------------|----------------------------------------------------------------------------------------------------|
-| `info{version}`            | Always `1`, the version as label                                                                   |
-| `up`, `check_up{check}`    | `1` while every check (or this one: `redis`, `gateway`) passes                                     |
-| `redis_latency_seconds`    | Round trip of the Redis `PING`                                                                     |
-| `uptime_seconds`           | Seconds since the start                                                                            |
-| `connections`              | Open WebSocket connections of this instance                                                        |
-| `sessions`, `applications` | Sessions (connected or resumable) and applications with at least one – missing while Redis is down |
-| `applications_near_limit`  | Applications at 80 % or more of Twitch's subscription limit – missing while Redis is down          |
+| Metric                      | Description                                                                                         |
+|-----------------------------|-----------------------------------------------------------------------------------------------------|
+| `info{version}`             | Always `1`, the version as label                                                                    |
+| `up`, `check_up{check}`     | `1` while every check (or this one: `redis`, `gateway`) passes                                      |
+| `redis_latency_seconds`     | Round trip of the Redis `PING`                                                                      |
+| `uptime_seconds`            | Seconds since the start                                                                             |
+| `connections`               | Open WebSocket connections of this instance                                                         |
+| `sessions`, `applications`  | Sessions (connected or resumable) and applications with at least one – missing while Redis is down  |
+| `applications_near_limit`   | Applications at 80 % or more of Twitch's subscription limit – missing while Redis is down           |
+| `applications_rate_limited` | Apps whose Twitch request bucket is below `TWITCH_RATE_LIMIT_RESERVE` – missing while Redis is down |
 
 Counters (since the start, `_total`):
 
@@ -719,11 +764,16 @@ Counters (since the start, `_total`):
 | `authentications_total{op,result}`                                                               | IDENTIFY/RESUME: `ok`, `invalid_credentials`, `twitch_unavailable`, `session_not_found`, …              |
 | `connections_opened_total`, `connections_rejected_total{code}`, `connections_closed_total{code}` | WebSocket connections and their close codes                                                             |
 | `twitch_requests_total{status}`                                                                  | Requests to the Twitch API: `ok`, the HTTP status of an error, or `error` (unreachable)                 |
-| `twitch_rate_limit_waits_total`                                                                  | Waits for Twitch's request budget                                                                       |
+| `twitch_rate_limit_waits_total`                                                                  | `429` from Twitch with an empty bucket, waited out                                                      |
+| `twitch_rate_limit_throttled_total{priority}`                                                    | Helix calls that waited for the [request bucket](#twitchs-rate-limit): `interactive`, `background`      |
+| `twitch_rate_limit_wait_seconds_total{priority}`                                                 | Seconds they waited                                                                                     |
 | `subscriptions_created_total`, `subscriptions_failed_total{status}`                              | EventSub subscriptions the gateway created, and those Twitch refused                                    |
 
 Worth an alert: `up == 0`, a rising `subscriptions_failed_total`, `applications_near_limit > 0`, and many
-`webhook_messages_total{result="invalid_signature"}` (a changed `TWITCH_WEBHOOK_SECRET`).
+`webhook_messages_total{result="invalid_signature"}` (a changed `TWITCH_WEBHOOK_SECRET`). A rising
+`twitch_rate_limit_waits_total` means something else spends the apps' request buckets (lower
+`TWITCH_RATE_LIMIT_SHARE`); `twitch_rate_limit_wait_seconds_total{priority="interactive"}` growing means IDENTIFY
+waits – raise `TWITCH_RATE_LIMIT_RESERVE`.
 
 ### JSON logs
 

@@ -149,7 +149,10 @@ Each point links to the details.
 - **Monitoring:** `GET /health`, a Docker `HEALTHCHECK`, push monitoring for Uptime Kuma & co., Prometheus metrics and
   JSON logs ([monitoring](docs/SETUP.md#10-monitoring)).
 - **Cleans up after itself:** the conduit of an app without clients is deleted after 30 days, the whole app after 180
-  ([inactive apps](docs/SETUP.md#inactive-apps)); Twitch's API rate limit is respected.
+  ([inactive apps](docs/SETUP.md#inactive-apps)).
+- **Paces itself:** every instance shares one request bucket per app with Twitch's rate limit, so subscribing
+  thousands of users waits instead of failing – and IDENTIFY always keeps a reserve
+  ([Twitch's rate limit](docs/SETUP.md#twitchs-rate-limit)).
 
 ## Versions
 
