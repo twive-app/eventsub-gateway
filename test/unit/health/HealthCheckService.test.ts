@@ -10,6 +10,7 @@ let listening: boolean;
 let statsRequests: number;
 let nearLimit: () => Promise<number>;
 let limitRequests: number;
+let rateLimited: () => Promise<number>;
 
 beforeEach((): void => {
     ping = async (): Promise<number | null> => 1.5;
@@ -17,6 +18,7 @@ beforeEach((): void => {
     statsRequests = 0;
     nearLimit = async (): Promise<number> => 0;
     limitRequests = 0;
+    rateLimited = async (): Promise<number> => 0;
 
     // The real @HealthCheck methods run against these – RedisClient.checkHealth() pings, GatewayServer's reads
     // `server`.
@@ -38,6 +40,7 @@ beforeEach((): void => {
             return await nearLimit();
         },
     });
+    provideBean("twitchRateLimiter", {countBelowReserve: async (): Promise<number> => await rateLimited()});
     provideBean("instanceManager", {instanceId: "instance-1"});
 });
 
@@ -49,7 +52,13 @@ describe("HealthCheckService", (): void => {
         expect(health.status.status).toBe("ok");
         expect(health.status.instanceId).toBe("instance-1");
         expect(health.status.checks).toMatchObject({redis: {ok: true, latencyMs: 1.5}, gateway: {ok: true}});
-        expect(health.status.gateway).toEqual({connections: 3, sessions: 2, applications: 1, applicationsNearLimit: 0});
+        expect(health.status.gateway).toEqual({
+            connections: 3,
+            sessions: 2,
+            applications: 1,
+            applicationsNearLimit: 0,
+            applicationsRateLimited: 0,
+        });
     });
 
     test("a check that isn't ok makes it degraded, with its reason", async (): Promise<void> => {
@@ -68,6 +77,7 @@ describe("HealthCheckService", (): void => {
         expect(health.failures).toEqual(["redis unreachable"]);
         expect(health.status.gateway.sessions).toBeNull();
         expect(health.status.gateway.applicationsNearLimit).toBeNull();
+        expect(health.status.gateway.applicationsRateLimited).toBeNull();
         expect(statsRequests).toBe(0);
         expect(limitRequests).toBe(0);
     });
@@ -83,6 +93,14 @@ describe("HealthCheckService", (): void => {
 
         expect(health.healthy).toBe(true);
         expect(health.status.gateway.applicationsNearLimit).toBeNull();
+    });
+
+    test("apps below the rate limit reserve are only informational – never unhealthy", async (): Promise<void> => {
+        rateLimited = async (): Promise<number> => 3;
+        const health: HealthCheck = await new HealthCheckService().check();
+
+        expect(health.healthy).toBe(true);
+        expect(health.status.gateway.applicationsRateLimited).toBe(3);
     });
 
     test("a check that throws counts as failed", async (): Promise<void> => {

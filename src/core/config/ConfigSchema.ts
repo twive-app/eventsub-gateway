@@ -9,6 +9,9 @@ function isAddressOrCidr(value: string): boolean {
     return parts.length === 1 || (/^\d{1,3}$/.test(parts[1]) && Number(parts[1]) <= (family === 4 ? 32 : 128));
 }
 
+// Points of Twitch's request bucket for an app access token – TWITCH_RATE_LIMIT_RESERVE has to fit into it.
+const twitchRateLimitPoints: number = 800;
+
 // Every option with its default – the single source of truth of the configuration.
 const configFieldsSchema = z.object({
     environment: z.string().default("prod"),
@@ -85,6 +88,21 @@ const configFieldsSchema = z.object({
             callbackURL: z.url(),
             secretKey: z.string().min(10).max(100),
         }),
+        // Twitch's request bucket per app (800 points): the gateway uses `share` of it, background work leaves
+        // `reserve` points of that part for IDENTIFY and /twitch/subscriptions.
+        rateLimit: z.object({
+            reserve: z.number().int().min(0).default(100),
+            share: z.number().gt(0, {
+                error: "must be greater than 0 and at most 1",
+            }).max(1, {
+                error: "must be greater than 0 and at most 1",
+            }).default(1),
+        }).refine((rateLimit: {reserve: number; share: number}): boolean => (
+            rateLimit.reserve < twitchRateLimitPoints * rateLimit.share
+        ), {
+            path: ["reserve"],
+            error: `must be smaller than the gateway's part of Twitch's bucket (${twitchRateLimitPoints} × TWITCH_RATE_LIMIT_SHARE)`,
+        }).prefault({}),
     }),
 });
 

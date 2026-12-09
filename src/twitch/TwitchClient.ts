@@ -17,18 +17,29 @@ import {
     type RESTPostEventSubSubscriptionResponseBody,
 } from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
-import {HttpError, type HttpClient} from "@core/http/HttpClient.ts";
+import {
+    HttpError,
+    type HttpClient,
+    type HttpExchangeRequest,
+    type HttpMethod,
+    type HttpResponse,
+} from "@core/http/HttpClient.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
+import {TwitchRateLimitHelper, type TwitchRequestPriority} from "@twitch/TwitchRateLimitHelper.ts";
+import type {TwitchRateLimiter} from "@twitch/TwitchRateLimiter.ts";
 
-// Twitch's request budget per app: a 429 with Ratelimit-Remaining: 0 waits for Ratelimit-Reset, then tries again.
+// Twitch's bucket per app is counted by TwitchRateLimiter. A 429 with Ratelimit-Remaining: 0 anyway waits for
+// Ratelimit-Reset and tries again: an interactive call a few times, a background call until it goes through.
 const maxRateLimitRetries: number = 3;
 const maxRateLimitWaitMs: number = 60000;
 const rateLimitJitterMs: number = 250;
 
+/** The app a Helix call is made for and who waits for it – every call names its priority. */
 interface AppAuth {
     accessToken: string;
     clientId: string;
+    priority: TwitchRequestPriority;
 }
 
 export type TwitchSubscriptionFilter = Pick<RESTGetEventSubSubscriptionsQueryParams, "user_id" | "type" | "status">;
@@ -42,7 +53,10 @@ export interface TwitchSubscriptionList {
     usage: TwitchSubscriptionUsage;
 }
 
-/** Every call to the Twitch API (Helix and OAuth) – nothing else talks to Twitch over HTTP. */
+/**
+ * Every call to the Twitch API (Helix and OAuth) – nothing else talks to Twitch over HTTP. Helix calls go through the
+ * app's request bucket (TwitchRateLimiter) with the priority the caller names.
+ */
 @Bean()
 export class TwitchClient {
     @Autowired()
@@ -54,49 +68,63 @@ export class TwitchClient {
     @Autowired()
     private metricsRegistry!: MetricsRegistry;
 
+    @Autowired()
+    private twitchRateLimiter!: TwitchRateLimiter;
+
     /** App access token via the client credentials flow – fails if id or secret are wrong. */
     public async requestAppToken(
         clientId: string,
         clientSecret: string,
     ): Promise<RESTPostClientCredentialsGrantFlowTokenResponseBody> {
-        return await this.post<RESTPostClientCredentialsGrantFlowTokenResponseBody>(OAuth2Endpoint.Token, {
-            client_id: clientId,
-            client_secret: clientSecret,
-            grant_type: OAuth2GrantType.ClientCredentials,
-        });
+        // id.twitch.tv has limits of its own – not Helix's bucket; IDENTIFY waits for it.
+        return await this.withRateLimit("interactive", (): Promise<RESTPostClientCredentialsGrantFlowTokenResponseBody> =>
+            this.httpClient.post<RESTPostClientCredentialsGrantFlowTokenResponseBody>(OAuth2Endpoint.Token, {
+                client_id: clientId,
+                client_secret: clientSecret,
+                grant_type: OAuth2GrantType.ClientCredentials,
+            }),
+        );
     }
 
     /** Users by id (used to check the bot user). */
     public async getUsersById(ids: string[], auth: AppAuth): Promise<RESTGetUsersResponseBody> {
-        return await this.get<RESTGetUsersResponseBody>(APIEndpoint.GetUsers, {
-            id: ids,
-        }, this.headers(auth));
+        return await this.helix<RESTGetUsersResponseBody>("GET", APIEndpoint.GetUsers, auth, {
+            params: {
+                id: ids,
+            },
+        });
     }
 
     /** All conduits of the application. */
     public async getConduits(auth: AppAuth): Promise<RESTGetConduitsResponseBody> {
-        return await this.get<RESTGetConduitsResponseBody>(APIEndpoint.GetConduits, undefined, this.headers(auth));
+        return await this.helix<RESTGetConduitsResponseBody>("GET", APIEndpoint.GetConduits, auth, {});
     }
 
     /** Shards of a conduit with their callback and status. */
     public async getConduitShards(conduitId: string, auth: AppAuth): Promise<RESTGetConduitShardsResponseBody> {
-        return await this.get<RESTGetConduitShardsResponseBody>(APIEndpoint.GetConduitShards, {
-            conduit_id: conduitId,
-        }, this.headers(auth));
+        return await this.helix<RESTGetConduitShardsResponseBody>("GET", APIEndpoint.GetConduitShards, auth, {
+            params: {
+                conduit_id: conduitId,
+            },
+        });
     }
 
     /** Creates a conduit with one shard. */
     public async createConduit(auth: AppAuth): Promise<RESTPostConduitsResponseBody> {
-        return await this.post<RESTPostConduitsResponseBody>(APIEndpoint.CreateConduits, {
-            shard_count: 1,
-        }, this.headers(auth));
+        return await this.helix<RESTPostConduitsResponseBody>("POST", APIEndpoint.CreateConduits, auth, {
+            data: {
+                shard_count: 1,
+            },
+        });
     }
 
     /** Deletes a conduit (and with it all its subscriptions). */
     public async deleteConduit(conduitId: string, auth: AppAuth): Promise<void> {
-        await this.delete(APIEndpoint.DeleteConduit, {
-            id: conduitId,
-        }, this.headers(auth));
+        await this.helix<unknown>("DELETE", APIEndpoint.DeleteConduit, auth, {
+            params: {
+                id: conduitId,
+            },
+        });
     }
 
     /** Points shard 0 to the webhook callback – Twitch then verifies the callback with a challenge. */
@@ -106,19 +134,21 @@ export class TwitchClient {
         secret: string,
         auth: AppAuth,
     ): Promise<RESTPatchConduitShardsResponseBody> {
-        return await this.patch<RESTPatchConduitShardsResponseBody>(APIEndpoint.UpdateConduitShards, {
-            conduit_id: conduitId,
-            shards: [
-                {
-                    id: "0",
-                    transport: {
-                        method: APIConduitShardTransportMethod.Webhook,
-                        callback,
-                        secret,
+        return await this.helix<RESTPatchConduitShardsResponseBody>("PATCH", APIEndpoint.UpdateConduitShards, auth, {
+            data: {
+                conduit_id: conduitId,
+                shards: [
+                    {
+                        id: "0",
+                        transport: {
+                            method: APIConduitShardTransportMethod.Webhook,
+                            callback,
+                            secret,
+                        },
                     },
-                },
-            ],
-        }, this.headers(auth));
+                ],
+            },
+        });
     }
 
     /** Creates an EventSub subscription – 409 if it exists already. */
@@ -126,10 +156,13 @@ export class TwitchClient {
         subscription: RESTPostEventSubSubscriptionRequestBody,
         auth: AppAuth,
     ): Promise<RESTPostEventSubSubscriptionResponseBody> {
-        return await this.post<RESTPostEventSubSubscriptionResponseBody>(
+        return await this.helix<RESTPostEventSubSubscriptionResponseBody>(
+            "POST",
             APIEndpoint.CreateEventSubSubscription,
-            subscription,
-            this.headers(auth),
+            auth,
+            {
+                data: subscription,
+            },
         );
     }
 
@@ -151,13 +184,16 @@ export class TwitchClient {
         let cursor: string | undefined = undefined;
 
         do {
-            const response: RESTGetEventSubSubscriptionsResponseBody = await this.get(
+            const response: RESTGetEventSubSubscriptionsResponseBody = await this.helix(
+                "GET",
                 APIEndpoint.GetEventSubSubscriptions,
+                auth,
                 {
-                    ...filter,
-                    after: cursor,
+                    params: {
+                        ...filter,
+                        after: cursor,
+                    },
                 },
-                this.headers(auth),
             );
 
             subscriptions.push(...response.data);
@@ -178,10 +214,11 @@ export class TwitchClient {
 
     /** Subscription count and cost of the app – only the first page, the totals are the same on every page. */
     public async getSubscriptionUsage(auth: AppAuth): Promise<TwitchSubscriptionUsage> {
-        const response: RESTGetEventSubSubscriptionsResponseBody = await this.get(
+        const response: RESTGetEventSubSubscriptionsResponseBody = await this.helix(
+            "GET",
             APIEndpoint.GetEventSubSubscriptions,
-            undefined,
-            this.headers(auth),
+            auth,
+            {},
         );
 
         return {
@@ -193,58 +230,70 @@ export class TwitchClient {
 
     /** Deletes a subscription. */
     public async deleteSubscription(subscriptionId: string, auth: AppAuth): Promise<void> {
-        await this.delete(APIEndpoint.DeleteEventSubSubscription, {
-            id: subscriptionId,
-        }, this.headers(auth));
+        await this.helix<unknown>("DELETE", APIEndpoint.DeleteEventSubSubscription, auth, {
+            params: {
+                id: subscriptionId,
+            },
+        });
     }
 
     /** Scopes the users have granted the application – at most 10 user ids per request (Twitch's limit). */
     public async getAuthorizations(userIds: string[], auth: AppAuth): Promise<RESTGetAuthorizationByUserResponseBody> {
-        return await this.get<RESTGetAuthorizationByUserResponseBody>(APIEndpoint.GetAuthorizationByUser, {
-            user_id: userIds,
-        }, this.headers(auth));
+        return await this.helix<RESTGetAuthorizationByUserResponseBody>("GET", APIEndpoint.GetAuthorizationByUser, auth, {
+            params: {
+                user_id: userIds,
+            },
+        });
     }
 
-    /** GET through the rate limit. */
-    private get<T>(url: string, params: object | undefined, headers: Record<string, string>): Promise<T> {
-        return this.withRateLimit((): Promise<T> => this.httpClient.get<T>(url, params, headers));
+    /** A Helix call: the points from the app's bucket first, then the request, then the bucket aligned with Twitch. */
+    private helix<T>(method: HttpMethod, url: string, auth: AppAuth, request: HttpExchangeRequest): Promise<T> {
+        return this.withRateLimit(auth.priority, async (): Promise<T> => {
+            await this.twitchRateLimiter.acquire(auth.clientId, auth.priority);
+            try {
+                const response: HttpResponse<T> = await this.httpClient.exchange<T>(method, url, {
+                    ...request,
+                    headers: this.headers(auth),
+                });
+                await this.twitchRateLimiter.sync(auth.clientId, response.headers);
+                return response.body;
+            } catch (error) {
+                if (error instanceof HttpError && error.exchange) {
+                    await this.twitchRateLimiter.sync(auth.clientId, error.exchange.responseHeaders);
+                }
+                throw error;
+            }
+        });
     }
 
-    /** POST through the rate limit. */
-    private post<T>(url: string, data: object, headers?: Record<string, string>): Promise<T> {
-        return this.withRateLimit((): Promise<T> => this.httpClient.post<T>(url, data, headers));
-    }
-
-    /** PATCH through the rate limit. */
-    private patch<T>(url: string, data: object, headers: Record<string, string>): Promise<T> {
-        return this.withRateLimit((): Promise<T> => this.httpClient.patch<T>(url, data, headers));
-    }
-
-    /** DELETE through the rate limit. */
-    private delete<T>(url: string, params: object, headers: Record<string, string>): Promise<T> {
-        return this.withRateLimit((): Promise<T> => this.httpClient.delete<T>(url, params, headers));
-    }
-
-    /** Sends the request again while Twitch says the app's request budget is spent – at most a few times. */
-    private async withRateLimit<T>(send: () => Promise<T>): Promise<T> {
+    /**
+     * Sends the request again while Twitch says the app's bucket is empty (429 with Ratelimit-Remaining: 0): an
+     * interactive call a few times, a background call until it goes through. Any other error is thrown right away; a
+     * wait ends with an error when the gateway shuts down.
+     */
+    private async withRateLimit<T>(priority: TwitchRequestPriority, send: () => Promise<T>): Promise<T> {
         for (let retry: number = 0; ; retry++) {
             try {
                 const result: T = await send();
                 this.countRequest("ok");
                 return result;
             } catch (error) {
+                if (TwitchRateLimitHelper.isAborted(error)) throw error;
                 // The HTTP status, or "error" if Twitch couldn't be reached.
                 this.countRequest(String(HttpError.statusOf(error) ?? "error"));
 
-                const waitMs: number | null = TwitchClient.rateLimitWait(error);
-                if (waitMs === null || retry >= maxRateLimitRetries) throw error;
+                if (!TwitchRateLimitHelper.isRateLimited(error)) throw error;
+                if (priority === "interactive" && retry >= maxRateLimitRetries) throw error;
 
+                const waitMs: number = TwitchRateLimitHelper.resetWaitMs(error, maxRateLimitWaitMs)
+                    + Math.random() * rateLimitJitterMs;
                 this.metricsRegistry.increment("twitch_rate_limit_waits", "Waits for Twitch's request budget (429 without requests left)");
                 this.logger.warnThrottled("HTTP", "Twitch rate limit reached, waiting for the reset", {
                     waitMs: Math.round(waitMs),
+                    priority,
                 });
 
-                await Bun.sleep(waitMs);
+                await this.twitchRateLimiter.wait(waitMs);
             }
         }
     }
@@ -254,21 +303,6 @@ export class TwitchClient {
         this.metricsRegistry.increment("twitch_requests", "Requests to the Twitch API (Helix and OAuth) by outcome", {
             status,
         });
-    }
-
-    /**
-     * How long until Twitch's request budget refills – null if the error isn't the rate limit. The subscription limit
-     * also answers 429, but with requests left: waiting wouldn't help there.
-     */
-    private static rateLimitWait(error: unknown): number | null {
-        if (!(error instanceof HttpError) || error.status !== 429) return null;
-
-        const headers: Record<string, string> = error.exchange?.responseHeaders ?? {};
-        if (headers["ratelimit-remaining"] !== "0") return null;
-
-        const resetAt: number = Number(headers["ratelimit-reset"]) * 1000;
-        const waitMs: number = Number.isFinite(resetAt) && resetAt > 0 ? resetAt - Date.now() : 1000;
-        return Math.min(Math.max(waitMs, 0), maxRateLimitWaitMs) + Math.random() * rateLimitJitterMs;
     }
 
     /** Helix headers for an app access token. */

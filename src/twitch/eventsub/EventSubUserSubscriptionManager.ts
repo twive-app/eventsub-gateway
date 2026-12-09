@@ -10,6 +10,7 @@ import type {Logger} from "@core/logging/Logger.ts";
 import {GatewayDispatchEvent, GatewayProtocol} from "@gateway/GatewayProtocol.ts";
 import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
 import type {TwitchClient} from "@twitch/TwitchClient.ts";
+import {TwitchRateLimitHelper} from "@twitch/TwitchRateLimitHelper.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
 import type {App, AppStore, PublicSubscription} from "@twitch/app/AppStore.ts";
 import type {EventSubReconcileService} from "@twitch/eventsub/EventSubReconcileService.ts";
@@ -55,7 +56,8 @@ export interface RestoredUsers {
 
 /**
  * The subscriptions of the users who authorized the app: grant, revoke, resync and restore – one user's work strictly
- * in order, across every instance. The reconcile after the bot or the subscription types changed is in
+ * in order, across every instance. All of it is background work for Twitch's rate limit: it waits for the bucket and
+ * leaves the reserve to IDENTIFY. The reconcile after the bot or the subscription types changed is in
  * EventSubReconcileService.
  */
 @Bean()
@@ -159,6 +161,8 @@ export class EventSubUserSubscriptionManager {
         const existingSubs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
             accessToken,
             app.clientId,
+            {},
+            "background",
         );
         const publicSubs: PublicSubscription[] = await this.appStore.getPublicSubscriptions(app.clientId);
         const publicKeys: Set<string> = new Set<string>(publicSubs.map((sub: PublicSubscription): string =>
@@ -233,6 +237,8 @@ export class EventSubUserSubscriptionManager {
         const next: Promise<void> = (this.userTasks.get(key) ?? Promise.resolve()).then(
             (): Promise<void> => this.lockService.run(["app", clientId, "user", userId], task),
         ).catch((error: unknown): void => {
+            // The gateway shuts down – the next start (restore, resync) picks the user up again.
+            if (TwitchRateLimitHelper.isAborted(error)) return;
             this.logger.error("EVENTSUB", `Could not process the authorization ${kind}`, {
                 app: clientId,
                 user: userId,
@@ -320,8 +326,11 @@ export class EventSubUserSubscriptionManager {
             response = await this.twitchClient.getAuthorizations(userIds, {
                 accessToken,
                 clientId: app.clientId,
+                priority: "background",
             });
         } catch (error) {
+            // Stops a restore instead of logging every batch.
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             this.logger.error("EVENTSUB", "Could not get the granted scopes", {
                 app: app.clientId,
                 users: userIds,
@@ -357,7 +366,7 @@ export class EventSubUserSubscriptionManager {
             )
             : await this.eventSubSubscriptionManager.getSubscriptions(accessToken, app.clientId, {
                 user_id: userId,
-            });
+            }, "background");
         if (!userSubs) return null;
 
         const existingSubs: EventSubSubscription[] = userSubs.filter((sub: EventSubSubscription): boolean =>
@@ -378,7 +387,7 @@ export class EventSubUserSubscriptionManager {
         await this.addAuthorizedUsers(app.clientId, userId);
         return {
             existing: existingSubs,
-            ...await this.eventSubSubscriptionManager.createSubscriptions(subs, accessToken, app.clientId),
+            ...await this.eventSubSubscriptionManager.createSubscriptions(subs, accessToken, app.clientId, "background"),
         };
     }
 

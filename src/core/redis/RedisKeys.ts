@@ -84,6 +84,10 @@ export const RedisKeys = {
         usage(clientId: string): string {
             return withPrefix(`app:${clientId}:usage`);
         },
+        /** HASH of Twitch's request bucket of the application (TTL 10 min) – shared by every instance. */
+        rateLimit(clientId: string): string {
+            return withPrefix(`app:${clientId}:rate-limit`);
+        },
         /** SET of the session ids of the application. */
         sessions(clientId: string): string {
             return withPrefix(`app:${clientId}:sessions`);

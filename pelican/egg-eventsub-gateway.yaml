@@ -339,6 +339,30 @@ variables:
       - "min:0"
     sort: 25
   -
+    name: "Twitch rate limit: reserve"
+    description: "Points of each app's Twitch request bucket (800 a minute) that background work – subscribing users, restores, checks – leaves free for IDENTIFY, RESUME and /twitch/subscriptions. Smaller than 800 × the share."
+    env_variable: TWITCH_RATE_LIMIT_RESERVE
+    default_value: "100"
+    user_viewable: true
+    user_editable: true
+    rules:
+      - required
+      - integer
+      - "between:0,799"
+    sort: 26
+  -
+    name: "Twitch rate limit: share"
+    description: "Part of each app's Twitch request bucket the gateway uses at all, greater than 0 and at most 1 – e.g. 0.75 leaves a quarter to the developer's own calls with the app token."
+    env_variable: TWITCH_RATE_LIMIT_SHARE
+    default_value: "1"
+    user_viewable: true
+    user_editable: true
+    rules:
+      - required
+      - numeric
+      - "between:0.01,1"
+    sort: 27
+  -
     name: "Health push URL"
     description: "Optional push monitor URL (e.g. Uptime Kuma push monitor) the gateway calls while it is healthy. Empty = off."
     env_variable: HEALTH_PUSH_URL
@@ -348,7 +372,7 @@ variables:
     rules:
       - nullable
       - url
-    sort: 26
+    sort: 28
   -
     name: "Health push interval"
     description: "Interval of the health push in seconds."
@@ -360,7 +384,7 @@ variables:
       - required
       - integer
       - "min:10"
-    sort: 27
+    sort: 29
   -
     name: "Metrics token"
     description: "Optional bearer token of GET /metrics for Prometheus, at least 16 characters (e.g. openssl rand -hex 32). Prometheus sends it as Authorization: Bearer <token>. Empty = the endpoint is off."
@@ -373,7 +397,7 @@ variables:
       - string
       - "min:16"
       - "max:512"
-    sort: 28
+    sort: 30
   -
     name: "Environment"
     description: "Name of the environment, shown in the start log."
@@ -385,7 +409,7 @@ variables:
       - required
       - string
       - "max:64"
-    sort: 29
+    sort: 31
   -
     name: "Debug logs"
     description: "Log every webhook, connection and dispatch."
@@ -396,7 +420,7 @@ variables:
     rules:
       - required
       - "in:true,false"
-    sort: 30
+    sort: 32
   -
     name: "Log format"
     description: "pretty: one colored line per event, best for the panel console. json: one JSON object per line, for log collectors like Loki."
@@ -407,6 +431,6 @@ variables:
     rules:
       - required
       - "in:pretty,json"
-    sort: 31
+    sort: 33
 startup_commands:
   Default: /app/gateway

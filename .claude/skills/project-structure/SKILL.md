@@ -101,7 +101,12 @@ src/
 │   ├── redis/RedisKeys.ts                   every key builder, REDIS_KEY_PREFIX
 │   └── redis/RedisPubSubClient.ts           the second connection, for Pub/Sub: subscribe, reconnect, resubscribe
 ├── twitch/                                  everything that talks to Twitch
-│   ├── TwitchClient.ts                      every Helix/OAuth call, waits for Twitch's request budget on 429
+│   ├── TwitchClient.ts                      every Helix/OAuth call with its priority; waits on 429 (interactive a
+│   │                                        few times, background until it goes through)
+│   ├── TwitchRateLimiter.ts                 Twitch's request bucket per app before every Helix call: priorities,
+│   │                                        reserve, share, waits, own bucket without Redis, ends waits on shutdown
+│   ├── TwitchRateLimitStore.ts              app:<id>:rate-limit – the bucket in Lua on the clock of Redis
+│   ├── TwitchRateLimitHelper.ts             bucket math (refill, take, sync), priorities, isRateLimited, isAborted
 │   ├── app/AppStore.ts                      apps, app:<id> – records, tokens, users, public subscriptions (+ App)
 │   ├── app/AppAuthenticator.ts              client id + secret → app access token (cached, hashed secret)
 │   ├── app/AppAuthFailureLimiter.ts         blocks an address after too many wrong credentials (on every instance)
@@ -150,8 +155,8 @@ src/
 test/
 ├── helpers.ts                               loadConfig(), provideBean(), testWebhookSecret, testCallbackUrl
 ├── mockups/                                 TwitchMockup, GatewayMockup, RedisClientMockup, LockStoreMockup,
-│                                            AppAuthFailureStoreMockup, ConfigManagerMockup, LoggerMockup,
-│                                            WebSocketMockup
+│                                            AppAuthFailureStoreMockup, TwitchRateLimitStoreMockup,
+│                                            ConfigManagerMockup, LoggerMockup, WebSocketMockup
 ├── unit/                                    one class at a time, same tree as src/
 ├── flows/                                   the gateway as a whole against TwitchMockup (<Topic>.test.ts)
 ├── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)
@@ -178,7 +183,7 @@ A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test
 | an HTTP endpoint              | a `@Route` in a `<Prefix>…Controller` of the feature, imported in `Main.ts` before `HttpServer`                                                                                             |
 | a client opcode               | `GatewayProtocol.ts` + an `@OpCode` method in `GatewayHandler` – see `gateway-protocol`                                                                                                     |
 | a dispatch event              | `GatewayDispatchEvent` in `GatewayProtocol.ts` – see `gateway-protocol`                                                                                                                     |
-| a Twitch API call             | a method in `TwitchClient` with the types of `twitch-dev-types`                                                                                                                             |
+| a Twitch API call             | a method in `TwitchClient` with the types of `twitch-dev-types`; its callers pass the priority (`twitch-eventsub` → Twitch's rate limit)                                                    |
 | an EventSub type or scope     | `EventSubScopeRules.ts` – see `twitch-eventsub`                                                                                                                                             |
 | a Redis key                   | `RedisKeys`, the owning `…Store`, the key list in `code-conventions`                                                                                                                        |
 | a recurring job               | a `@Cron(…)` method on the bean that owns the job – once per cluster inside `lockService.tryRun(…)` (`code-conventions` → Redis)                                                            |

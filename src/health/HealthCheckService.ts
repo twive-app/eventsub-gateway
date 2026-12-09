@@ -3,6 +3,7 @@ import {BeanManager, type HealthCheckResult, type ServerHealthCheck} from "@core
 import type {InstanceManager} from "@core/instance/InstanceManager.ts";
 import type {ConnectionRegistry} from "@gateway/connection/ConnectionRegistry.ts";
 import type {GatewayStats, SessionStore} from "@gateway/session/SessionStore.ts";
+import type {TwitchRateLimiter} from "@twitch/TwitchRateLimiter.ts";
 import type {AppStore} from "@twitch/app/AppStore.ts";
 import type {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
 import packageJson from "../../package.json";
@@ -19,12 +20,14 @@ export interface HealthStatus {
     uptime: number;
     // Every @HealthCheck by name – redis (RedisClient), gateway (GatewayServer).
     checks: Record<string, HealthCheckStatus>;
-    // applicationsNearLimit: apps at ≥ 80 % of Twitch's subscription limit – only informational, never unhealthy.
+    // applicationsNearLimit: apps at ≥ 80 % of Twitch's subscription limit; applicationsRateLimited: apps whose request
+    // bucket is below TWITCH_RATE_LIMIT_RESERVE – both only informational, never unhealthy.
     gateway: {
         connections: number;
         sessions: number | null;
         applications: number | null;
         applicationsNearLimit: number | null;
+        applicationsRateLimited: number | null;
     };
 }
 
@@ -49,6 +52,9 @@ export class HealthCheckService {
 
     @Autowired()
     private eventSubLimitService!: EventSubLimitService;
+
+    @Autowired()
+    private twitchRateLimiter!: TwitchRateLimiter;
 
     @Autowired()
     private instanceManager!: InstanceManager;
@@ -81,11 +87,13 @@ export class HealthCheckService {
         // Without Redis the stats would wait for its connection – they are optional, a failing query is ignored.
         let stats: GatewayStats | null = null;
         let applicationsNearLimit: number | null = null;
+        let applicationsRateLimited: number | null = null;
         if (checks.redis?.ok) {
             try {
-                [stats, applicationsNearLimit] = await Promise.all([
+                [stats, applicationsNearLimit, applicationsRateLimited] = await Promise.all([
                     this.sessionStore.getStats(await this.appStore.getClientIds()),
                     this.eventSubLimitService.countNearLimit(),
+                    this.twitchRateLimiter.countBelowReserve(),
                 ]);
             } catch {
                 // The stats don't make the gateway unhealthy.
@@ -106,6 +114,7 @@ export class HealthCheckService {
                     sessions: stats?.sessions ?? null,
                     applications: stats?.applications ?? null,
                     applicationsNearLimit,
+                    applicationsRateLimited,
                 },
             },
         };

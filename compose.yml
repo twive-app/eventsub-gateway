@@ -22,6 +22,7 @@ x-common:
     # Required and therefore not set here – they come from .env: TWITCH_WEBHOOK_CALLBACK_URL, TWITCH_WEBHOOK_SECRET.
     # GATEWAY_RESUME_TIMEOUT: "120000"          # how long disconnected sessions stay resumable (ms)
     # GATEWAY_REPLAY_BUFFER_SIZE: "500"
+    # TWITCH_RATE_LIMIT_SHARE: "1"              # part of each app's Twitch request bucket the gateway uses (0–1]
 
   # Which Redis the gateway uses is decided automatically:
   #   - REDIS_HOST empty in .env -> the bundled `redis` service below (default)

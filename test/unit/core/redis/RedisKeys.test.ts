@@ -23,6 +23,7 @@ function everyKey(): string[] {
         RedisKeys.apps.revocation("abc", "11"),
         RedisKeys.apps.subscriptions("abc"),
         RedisKeys.apps.usage("abc"),
+        RedisKeys.apps.rateLimit("abc"),
         RedisKeys.apps.sessions("abc"),
         RedisKeys.apps.session("abc", "s1"),
         RedisKeys.apps.sessionSeq("abc", "s1"),
@@ -47,6 +48,7 @@ test("a record is <entity>:<id>, what belongs to it <entity>:<id>:<part>", (): v
     expect(RedisKeys.apps.token("abc")).toBe("app:abc:token");
     expect(RedisKeys.apps.revocation("abc", "11")).toBe("app:abc:revocation:11");
     expect(RedisKeys.apps.subscriptions("abc")).toBe("app:abc:subscriptions");
+    expect(RedisKeys.apps.rateLimit("abc")).toBe("app:abc:rate-limit");
     expect(RedisKeys.apps.sessions("abc")).toBe("app:abc:sessions");
     expect(RedisKeys.apps.session("abc", "s1")).toBe("app:abc:session:s1");
     expect(RedisKeys.apps.sessionBuffer("abc", "s1")).toBe("app:abc:session:s1:buffer");

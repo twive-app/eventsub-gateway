@@ -63,8 +63,8 @@ test("only apps with an expiring token and a session get RECONNECT", async (): P
 ## Flows: `GatewayMockup` + `TwitchMockup`
 
 `TwitchMockup` is Twitch in memory – token, conduits, shards, subscriptions and authorizations with Twitch's rules
-(409 duplicate, 403 without authorization, cost and `max_total_cost`, 429, deleting a conduit deletes its
-subscriptions). It replaces `fetch` and sends signed webhooks to the gateway. `GatewayMockup` wires fresh beans
+(409 duplicate, 403 without authorization, cost and `max_total_cost`, 429, a Helix bucket per app with the
+`Ratelimit-*` headers, deleting a conduit deletes its subscriptions). It replaces `fetch` and sends signed webhooks to the gateway. `GatewayMockup` wires fresh beans
 against it: everything that talks to Twitch is real, the stores run on `RedisClientMockup`, dispatches are recorded.
 
 ```ts
@@ -87,10 +87,15 @@ gateway.dispose();                                            // afterEach: puts
 | `interruptAfter(route, action)`                                                                                    | runs `action` between two steps of the gateway – how races are reproduced            |
 | `deleteConduitExternally(id)`, `disableShard(id)`, `removeUser(id)`, `setUnreachable(true)`                        | outside changes                                                                      |
 | `subscriptionSummary(clientId)`, `subscriptionsOf(…)`, `conduitsOf(…)`, `count(route)`, `requests`, `maxTotalCost` | what Twitch has                                                                      |
+| `spend(clientId, points)`, `rateLimitRemaining(clientId)`, `rateLimitPoints`                                       | the developer's own Helix calls, the points left, the bucket size (Ratelimit-Limit)  |
 
 - Background work after a webhook runs on its own – wait with `gateway.waitFor(condition)`, never with a fixed sleep.
 - A restart: `new GatewayMockup({}, gateway.twitch)` – same Twitch, fresh process and an empty Redis.
 - `gateway.appsWithSessions.add(clientId)` makes an app count as connected (conduit check, cleanup).
+- Twitch's request bucket runs for real (`TwitchRateLimiter`) on `TwitchRateLimitStoreMockup` (`gateway.rateLimits`,
+  shared by a second instance): `setTokens(clientId, n)` empties it, `down` = Redis lost; `dispose()` ends the waits.
+  An injected 429 empties the bucket – give such tests `TWITCH_RATE_LIMIT_RESERVE: "0"`, or background work waits
+  ~7.5 s for the reserve. Spy on `gateway.rateLimiter.acquire` to see the priority of every Helix call.
 - `AppAuthFailureStoreMockup` keeps failed authentications in memory (`gateway.authFailures`, `down` = Redis lost) –
   give every test that creates an `AppAuthFailureLimiter` a fresh one, or it inherits the counts of another file.
 - Locks run for real (`LockService`) on `LockStoreMockup` (`gateway.locks`). A job keeps its lock a while after a run

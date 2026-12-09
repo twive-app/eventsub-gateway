@@ -12,6 +12,7 @@ import type {
     TwitchSubscriptionList,
     TwitchSubscriptionUsage,
 } from "@twitch/TwitchClient.ts";
+import {TwitchRateLimitHelper} from "@twitch/TwitchRateLimitHelper.ts";
 import type {App, AppStore, PublicSubscription} from "@twitch/app/AppStore.ts";
 import type {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
 import type {EventSubScopeService, PublicSubscriptionRequest} from "@twitch/eventsub/EventSubScopeService.ts";
@@ -67,7 +68,7 @@ export type SubscriptionListResult = | {
 /**
  * What /twitch/subscriptions does: lists the subscriptions on an app's conduit, and the public ones an app requests
  * (types without authorization, any channel) – creates and deletes them, remembers them and restores them on every new
- * conduit.
+ * conduit. The HTTP caller waits (interactive), the restore is background work.
  */
 @Bean()
 export class EventSubPublicSubscriptionManager {
@@ -103,9 +104,14 @@ export class EventSubPublicSubscriptionManager {
         try {
             lists = await Promise.all(EventSubPublicSubscriptionManager.toRequests(filter)
                 .map((request: TwitchSubscriptionFilter): Promise<TwitchSubscriptionList> =>
-                    this.twitchClient.listSubscriptions({accessToken, clientId: app.clientId}, request),
+                    this.twitchClient.listSubscriptions({
+                        accessToken,
+                        clientId: app.clientId,
+                        priority: "interactive",
+                    }, request),
                 ));
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             // An invalid filter value (e.g. an unknown status) – Twitch's message tells the caller what's wrong.
             if (HttpError.statusOf(error) === 400) return {
                 status: "rejected",
@@ -175,6 +181,7 @@ export class EventSubPublicSubscriptionManager {
                 {
                     accessToken,
                     clientId: app.clientId,
+                    priority: "interactive",
                 },
             );
             await this.eventSubLimitService.record(app.clientId, response);
@@ -190,6 +197,7 @@ export class EventSubPublicSubscriptionManager {
                 subscription: response.data[0] ?? null,
             };
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             // Already on the conduit (e.g. stream.online of an authorized user) – remember it anyway.
             if (HttpError.statusOf(error) === 409) {
                 await this.appStore.addPublicSubscription(app.clientId, key, record);
@@ -239,6 +247,7 @@ export class EventSubPublicSubscriptionManager {
             accessToken,
             app.clientId,
             filter,
+            "interactive",
         );
         if (!subs) return "failed";
 
@@ -246,7 +255,9 @@ export class EventSubPublicSubscriptionManager {
             if (!EventSubSubscriptionHelper.isOnConduit(sub, app.conduitId)
                 || EventSubSubscriptionHelper.subscriptionKey(sub) !== key
             ) continue;
-            if (!await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, app.clientId)) return "failed";
+            if (!await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, app.clientId, "interactive")) {
+                return "failed";
+            }
         }
 
         await this.appStore.removePublicSubscription(app.clientId, key);
@@ -293,7 +304,7 @@ export class EventSubPublicSubscriptionManager {
                 app: app.clientId,
                 count: missing.length,
             });
-            await this.eventSubSubscriptionManager.subscribe(missing, accessToken, app.clientId);
+            await this.eventSubSubscriptionManager.subscribe(missing, accessToken, app.clientId, "background");
         }
 
         await this.adoptPublicSubscriptions(app, accessToken, restored);
@@ -337,7 +348,7 @@ export class EventSubPublicSubscriptionManager {
             app: app.clientId,
             count: adopted.length,
         });
-        await this.eventSubSubscriptionManager.subscribe(adopted, accessToken, app.clientId);
+        await this.eventSubSubscriptionManager.subscribe(adopted, accessToken, app.clientId, "background");
     }
 
     /** The Twitch requests for a filter: one per value of the first given filter, a single unfiltered one without. */

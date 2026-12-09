@@ -12,6 +12,7 @@ import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
 import {HttpError} from "@core/http/HttpClient.ts";
 import type {Logger} from "@core/logging/Logger.ts";
 import type {TwitchClient} from "@twitch/TwitchClient.ts";
+import {TwitchRateLimitHelper, type TwitchRequestPriority} from "@twitch/TwitchRateLimitHelper.ts";
 import type {App} from "@twitch/app/AppStore.ts";
 
 /** The conduit of an application, whether it was just created and leftover conduits of ours (still at Twitch). */
@@ -53,8 +54,12 @@ export class EventSubConduitManager {
     private readonly unverifiedRepairs: Map<string, number> = new Map<string, number>();
 
     /** Makes sure the app has a working conduit of ours; null if Twitch can't be reached. */
-    public async ensureConduit(app: App, accessToken: string): Promise<EventSubConduitResult | null> {
-        const conduits: APIConduit[] | null = await this.getConduits(app, accessToken);
+    public async ensureConduit(
+        app: App,
+        accessToken: string,
+        priority: TwitchRequestPriority,
+    ): Promise<EventSubConduitResult | null> {
+        const conduits: APIConduit[] | null = await this.getConduits(app, accessToken, priority);
         if (!conduits) return null;
 
         let conduitId: string | null = app.conduitId ?? null;
@@ -71,7 +76,7 @@ export class EventSubConduitManager {
         }
 
         if (!conduitId) {
-            conduitId = await this.createConduit(app, accessToken);
+            conduitId = await this.createConduit(app, accessToken, priority);
             if (!conduitId) return null;
             created = true;
         }
@@ -80,16 +85,16 @@ export class EventSubConduitManager {
         // after a Redis loss they are the only place that still knows the app's users.
         let orphanedConduitIds: string[] = [];
         if (created || !this.scannedApps.has(app.clientId)) {
-            orphanedConduitIds = await this.findOrphanedConduits(app, accessToken, conduits, conduitId);
+            orphanedConduitIds = await this.findOrphanedConduits(app, accessToken, conduits, conduitId, priority);
             if (orphanedConduitIds.length === 0) this.scannedApps.add(app.clientId);
         }
 
         // Write the shard once per start – this also re-enables a shard Twitch disabled.
         if (!this.verifiedConduits.has(conduitId)) {
-            const updated: boolean = await this.updateShard(app, accessToken, conduitId);
+            const updated: boolean = await this.updateShard(app, accessToken, conduitId, priority);
             if (!updated) {
                 // Don't leave an unusable new conduit behind (Twitch allows only 5 per client id).
-                if (created) await this.deleteConduit(app, accessToken, conduitId);
+                if (created) await this.deleteConduit(app, accessToken, conduitId, priority);
                 return null;
             }
             this.verifiedConduits.add(conduitId);
@@ -103,14 +108,19 @@ export class EventSubConduitManager {
     }
 
     /** Deletes leftover conduits of ours once their users were taken over. */
-    public async removeOrphanedConduits(app: App, accessToken: string, conduitIds: string[]): Promise<void> {
+    public async removeOrphanedConduits(
+        app: App,
+        accessToken: string,
+        conduitIds: string[],
+        priority: TwitchRequestPriority,
+    ): Promise<void> {
         for (const conduitId of conduitIds) {
             this.logger.info("CONDUIT", "Deleting an orphaned conduit of ours", {
                 id: conduitId,
                 app: app.clientId,
             });
             this.verifiedConduits.delete(conduitId);
-            await this.deleteConduit(app, accessToken, conduitId);
+            await this.deleteConduit(app, accessToken, conduitId, priority);
         }
         this.scannedApps.add(app.clientId);
     }
@@ -125,9 +135,11 @@ export class EventSubConduitManager {
             const response: RESTGetConduitShardsResponseBody = await this.twitchClient.getConduitShards(conduitId, {
                 accessToken,
                 clientId: app.clientId,
+                priority: "background",
             });
             shards = response.data;
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             if (HttpError.statusOf(error) === 404) {
                 this.verifiedConduits.delete(conduitId);
                 this.unverifiedRepairs.delete(conduitId);
@@ -174,7 +186,7 @@ export class EventSubConduitManager {
             });
         }
 
-        if (!await this.updateShard(app, accessToken, conduitId)) return "failed";
+        if (!await this.updateShard(app, accessToken, conduitId, "background")) return "failed";
         this.unverifiedRepairs.set(conduitId, repairs + 1);
         this.logger.info("CONDUIT", "Shard pointed to the webhook again, waiting for Twitch to verify it", {
             id: conduitId,
@@ -187,18 +199,24 @@ export class EventSubConduitManager {
     public async removeConduit(app: App, accessToken: string, conduitId: string): Promise<boolean> {
         this.verifiedConduits.delete(conduitId);
         this.unverifiedRepairs.delete(conduitId);
-        return await this.deleteConduit(app, accessToken, conduitId);
+        return await this.deleteConduit(app, accessToken, conduitId, "background");
     }
 
     /** All conduits of the app; null if Twitch fails. */
-    private async getConduits(app: App, accessToken: string): Promise<APIConduit[] | null> {
+    private async getConduits(
+        app: App,
+        accessToken: string,
+        priority: TwitchRequestPriority,
+    ): Promise<APIConduit[] | null> {
         try {
             const response: RESTGetConduitsResponseBody = await this.twitchClient.getConduits({
                 accessToken,
                 clientId: app.clientId,
+                priority,
             });
             return response.data;
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             this.logger.error("CONDUIT", "Could not list the conduits", {
                 app: app.clientId,
             }, error);
@@ -212,6 +230,7 @@ export class EventSubConduitManager {
         accessToken: string,
         conduits: APIConduit[],
         conduitId: string,
+        priority: TwitchRequestPriority,
     ): Promise<string[]> {
         const orphaned: string[] = [];
         for (const conduit of conduits) {
@@ -224,10 +243,12 @@ export class EventSubConduitManager {
                     {
                         accessToken,
                         clientId: app.clientId,
+                        priority,
                     },
                 );
                 shards = response.data;
             } catch (error) {
+                if (TwitchRateLimitHelper.isAborted(error)) throw error;
                 this.logger.warn("CONDUIT", "Could not check the shards", {
                     id: conduit.id,
                     app: app.clientId,
@@ -262,11 +283,16 @@ export class EventSubConduitManager {
     }
 
     /** Creates a conduit with one shard; null on failure. */
-    private async createConduit(app: App, accessToken: string): Promise<string | null> {
+    private async createConduit(
+        app: App,
+        accessToken: string,
+        priority: TwitchRequestPriority,
+    ): Promise<string | null> {
         try {
             const response: RESTPostConduitsResponseBody = await this.twitchClient.createConduit({
                 accessToken,
                 clientId: app.clientId,
+                priority,
             });
 
             const conduitId: string | undefined = response.data[0]?.id;
@@ -278,6 +304,7 @@ export class EventSubConduitManager {
             });
             return conduitId;
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             this.logger.error("CONDUIT", "Could not create a conduit", {
                 app: app.clientId,
             }, error);
@@ -286,14 +313,21 @@ export class EventSubConduitManager {
     }
 
     /** Deletes a conduit (already gone counts as deleted); a failure is only logged. */
-    private async deleteConduit(app: App, accessToken: string, conduitId: string): Promise<boolean> {
+    private async deleteConduit(
+        app: App,
+        accessToken: string,
+        conduitId: string,
+        priority: TwitchRequestPriority,
+    ): Promise<boolean> {
         try {
             await this.twitchClient.deleteConduit(conduitId, {
                 accessToken,
                 clientId: app.clientId,
+                priority,
             });
             return true;
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             if (HttpError.statusOf(error) === 404) return true;
 
             this.logger.warn("CONDUIT", "Could not delete, delete it manually", {
@@ -305,7 +339,12 @@ export class EventSubConduitManager {
     }
 
     /** Points shard 0 of the conduit to our webhook with the webhook secret. */
-    private async updateShard(app: App, accessToken: string, conduitId: string): Promise<boolean> {
+    private async updateShard(
+        app: App,
+        accessToken: string,
+        conduitId: string,
+        priority: TwitchRequestPriority,
+    ): Promise<boolean> {
         const secretKey: ConfigValues["twitch"]["webhook"]["secretKey"] = this.configManager.get().twitch.webhook.secretKey;
         const callback: URL = this.callbackUrl(app.clientId);
 
@@ -317,6 +356,7 @@ export class EventSubConduitManager {
                 {
                     accessToken,
                     clientId: app.clientId,
+                    priority,
                 },
             );
 
@@ -331,6 +371,7 @@ export class EventSubConduitManager {
 
             return true;
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             this.logger.error("CONDUIT", "Could not point the shard to the webhook", {
                 id: conduitId,
                 app: app.clientId,

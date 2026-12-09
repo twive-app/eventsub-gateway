@@ -11,6 +11,7 @@ import type {MetricsRegistry} from "@core/metrics/MetricsRegistry.ts";
 import {GatewayDispatchEvent} from "@gateway/GatewayProtocol.ts";
 import type {SessionDispatcher} from "@gateway/session/SessionDispatcher.ts";
 import type {TwitchSubscriptionFilter, TwitchClient} from "@twitch/TwitchClient.ts";
+import {TwitchRateLimitHelper, type TwitchRequestPriority} from "@twitch/TwitchRateLimitHelper.ts";
 import type {EventSubLimitService} from "@twitch/eventsub/EventSubLimitService.ts";
 import {EventSubSubscriptionHelper} from "@twitch/eventsub/EventSubSubscriptionHelper.ts";
 
@@ -62,15 +63,21 @@ export class EventSubSubscriptionManager {
         subs: RESTPostEventSubSubscriptionRequestBody[],
         accessToken: string,
         clientId: string,
+        priority: TwitchRequestPriority = "background",
     ): Promise<boolean> {
-        return (await this.createSubscriptions(subs, accessToken, clientId)).failed.length === 0;
+        return (await this.createSubscriptions(subs, accessToken, clientId, priority)).failed.length === 0;
     }
 
-    /** Creates the subscriptions one by one – what Twitch refused is sent as SUBSCRIPTION_FAILED, the rest goes on. */
+    /**
+     * Creates the subscriptions one by one – what Twitch refused is sent as SUBSCRIPTION_FAILED, the rest goes on.
+     * Background work waits for Twitch's rate limit; an interactive call it stops is failed, but without
+     * SUBSCRIPTION_FAILED – nothing is wrong with the subscription. Throws when the gateway shuts down.
+     */
     public async createSubscriptions(
         subs: RESTPostEventSubSubscriptionRequestBody[],
         accessToken: string,
         clientId: string,
+        priority: TwitchRequestPriority = "background",
     ): Promise<SubscribeOutcome> {
         const outcome: SubscribeOutcome = {subscribed: [], failed: []};
         const created: string[] = [];
@@ -82,6 +89,7 @@ export class EventSubSubscriptionManager {
                     {
                         accessToken,
                         clientId,
+                        priority,
                     },
                 );
                 await this.eventSubLimitService.record(clientId, response);
@@ -102,8 +110,18 @@ export class EventSubSubscriptionManager {
                     });
                     continue;
                 }
+                if (TwitchRateLimitHelper.isAborted(error)) throw error;
 
                 outcome.failed.push(sub);
+                if (TwitchRateLimitHelper.isRateLimited(error)) {
+                    this.logger.warn("EVENTSUB", "Subscribe postponed: Twitch's rate limit", {
+                        app: clientId,
+                        type: sub.type,
+                        user: EventSubSubscriptionHelper.getConditionUserId(sub),
+                    });
+                    continue;
+                }
+
                 this.metricsRegistry.increment("subscriptions_failed", "EventSub subscriptions Twitch refused (SUBSCRIPTION_FAILED), by HTTP status", {
                     status: String(HttpError.statusOf(error) ?? "error"),
                 });
@@ -138,12 +156,18 @@ export class EventSubSubscriptionManager {
         return outcome;
     }
 
-    /** Deletes a subscription; already gone (404) is fine. False if Twitch failed. */
-    public async unsubscribe(sub: EventSubSubscription, accessToken: string, clientId: string): Promise<boolean> {
+    /** Deletes a subscription; already gone (404) is fine. False if Twitch failed, throws when the gateway stops. */
+    public async unsubscribe(
+        sub: EventSubSubscription,
+        accessToken: string,
+        clientId: string,
+        priority: TwitchRequestPriority = "background",
+    ): Promise<boolean> {
         try {
             await this.twitchClient.deleteSubscription(sub.id, {
                 accessToken,
                 clientId,
+                priority,
             });
 
             this.logger.debug("EVENTSUB", "Unsubscribed", {
@@ -154,6 +178,7 @@ export class EventSubSubscriptionManager {
             return true;
         } catch (error) {
             if (HttpError.statusOf(error) === 404) return true;
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
 
             this.logger.warn("EVENTSUB", "Unsubscribe failed", {
                 id: sub.id,
@@ -164,16 +189,18 @@ export class EventSubSubscriptionManager {
         }
     }
 
-    /** Active subscriptions of the app matching the filter; null if Twitch fails. */
+    /** Active subscriptions of the app matching the filter; null if Twitch fails, throws when the gateway stops. */
     public async getSubscriptions(
         accessToken: string,
         clientId: string,
         filter: TwitchSubscriptionFilter = {},
+        priority: TwitchRequestPriority = "background",
     ): Promise<EventSubSubscription[] | null> {
         let subscriptions: EventSubSubscription[];
         try {
-            subscriptions = await this.twitchClient.getSubscriptions({accessToken, clientId}, filter);
+            subscriptions = await this.twitchClient.getSubscriptions({accessToken, clientId, priority}, filter);
         } catch (error) {
+            if (TwitchRateLimitHelper.isAborted(error)) throw error;
             this.logger.error("EVENTSUB", "Could not list the subscriptions", {
                 app: clientId,
                 user: filter.user_id,

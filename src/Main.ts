@@ -34,6 +34,8 @@ import "@twitch/eventsub/EventSubUserSubscriptionManager";
 import "@twitch/eventsub/EventSubWebhookController";
 import "@twitch/eventsub/EventSubWebhookStore";
 import "@twitch/TwitchClient";
+import "@twitch/TwitchRateLimiter";
+import "@twitch/TwitchRateLimitStore";
 import "@gateway/connection/ConnectionAuthService";
 import "@gateway/connection/ConnectionLimitManager";
 import "@gateway/connection/ConnectionLimitStore";

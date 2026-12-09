@@ -205,13 +205,14 @@ the rules below apply to both formats.
   `TRUSTED_PROXIES`), never from the header directly; per-address limits use `ProxyService.toLimitKey()`.
 - Signatures need the raw body: `await request.text()`, then verify, then `JSON.parse`.
 - Every Twitch call is a method of `TwitchClient` on top of `core/http/HttpClient.ts` (fetch, timeout, JSON, query
-  building). A non-2xx response throws `HttpError` (`HttpError.statusOf(error)`, `HttpError.messageOf(error)`); the
-  calling bean logs its own message and returns `null`/`false`.
+  building) and names who waits for it – `priority: "interactive" | "background"` in its `AppAuth` (`twitch-eventsub`
+  → Twitch's rate limit). A non-2xx response throws `HttpError` (`HttpError.statusOf(error)`,
+  `HttpError.messageOf(error)`); the calling bean logs its own message and returns `null`/`false`.
 
 ## Configuration
 
 - `core/config/ConfigSchema.ts` – the zod schema with every default (sections with `.prefault({})`).
-- `core/config/EnvMapping.ts` – `envMappings`: variable → option path, parser (`text`, `integer`, `flag` =
+- `core/config/EnvMapping.ts` – `envMappings`: variable → option path, parser (`text`, `integer`, `decimal`, `flag` =
   `z.stringbool()`, never `z.coerce.boolean()`, `list` = comma separated), `file: true` for secrets that may come from
   `<NAME>_FILE`, `required: true` only without a sensible default.
 - `ConfigManager` reads `process.env` once, treats empty values as unset and reports every problem in one error that
@@ -248,6 +249,7 @@ app:<clientId>:users                            SET     authorized user ids     
 app:<clientId>:revocation:<userId>              STRING  when the user revoked (TTL 1 h)         AppStore
 app:<clientId>:subscriptions                    HASH    requested public subscriptions          AppStore
 app:<clientId>:usage                            JSON    subscription usage (TTL 2 h)            EventSubLimitStore
+app:<clientId>:rate-limit                       HASH    Twitch's request bucket (TTL 10 min)    TwitchRateLimitStore
 app:<clientId>:sessions                         SET     session ids of the app                  SessionStore
 app:<clientId>:session:<sessionId>              JSON    session                                 SessionStore
 app:<clientId>:session:<sessionId>:seq          STRING  sequence number                         SessionStore

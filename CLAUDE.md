@@ -32,7 +32,7 @@ A change that users, operators or contributors notice updates the matching docum
 | `code-conventions`  | writing or reviewing TypeScript – beans, explicit types, formatting, logging, HTTP, config, Redis   |
 | `testing`           | writing or fixing tests – unit tests, flows against `TwitchMockup`, integration tests against Redis |
 | `gateway-protocol`  | touching `src/gateway/` or anything clients see – opcodes, close codes, sessions, RESUME, events    |
-| `twitch-eventsub`   | touching `src/twitch/` – credentials, conduits, the webhook, scope rules, subscriptions             |
+| `twitch-eventsub`   | touching `src/twitch/` – credentials, conduits, the webhook, scope rules, subscriptions, rate limit |
 | `build-and-release` | touching the Dockerfile, `compose.yml`, `pelican/`, `.github/`, `src/index.ts` or the version       |
 
 ## Commands

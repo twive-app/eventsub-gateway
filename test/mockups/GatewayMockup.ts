@@ -10,6 +10,7 @@ import {ConnectionLimitManager} from "@gateway/connection/ConnectionLimitManager
 import {ConnectionLimitStore} from "@gateway/connection/ConnectionLimitStore.ts";
 import {AppAuthFailureLimiter} from "@twitch/app/AppAuthFailureLimiter.ts";
 import {TwitchClient} from "@twitch/TwitchClient.ts";
+import {TwitchRateLimiter} from "@twitch/TwitchRateLimiter.ts";
 import {AppAuthenticator, type AppCredentialsResult} from "@twitch/app/AppAuthenticator.ts";
 import {AppCleanupService} from "@twitch/app/AppCleanupService.ts";
 import {AppBotUserService, type BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
@@ -35,6 +36,7 @@ import {LockStoreMockup} from "./LockStoreMockup.ts";
 import {LoggerMockup} from "./LoggerMockup.ts";
 import {RedisClientMockup} from "./RedisClientMockup.ts";
 import {TwitchMockup} from "./TwitchMockup.ts";
+import {TwitchRateLimitStoreMockup} from "./TwitchRateLimitStoreMockup.ts";
 
 /** An event the gateway handed to the sessions of an app. */
 export interface Dispatched {
@@ -46,8 +48,9 @@ export interface Dispatched {
 /**
  * Everything of the gateway that talks to Twitch, wired with fresh beans against a TwitchMockup: real HTTP client,
  * Twitch client, conduit and subscription managers, webhook controller and message handler. Stand-ins only where
- * Redis or sockets would be needed: the stores use RedisClientMockup, locks LockStoreMockup, dispatches are recorded,
- * sessions are a set. A second GatewayMockup that shares the first one's Redis, locks and Twitch is a second instance.
+ * Redis or sockets would be needed: the stores use RedisClientMockup, locks LockStoreMockup, Twitch's request buckets
+ * TwitchRateLimitStoreMockup, dispatches are recorded, sessions are a set. A second GatewayMockup that shares the
+ * first one's Redis, locks, buckets and Twitch is a second instance.
  */
 export class GatewayMockup {
     public readonly twitch: TwitchMockup;
@@ -56,6 +59,8 @@ export class GatewayMockup {
     public readonly locks: LockStoreMockup;
     // Failed authentications per address – shared like Redis.
     public readonly authFailures: AppAuthFailureStoreMockup;
+    // Twitch's request bucket per app – shared like Redis.
+    public readonly rateLimits: TwitchRateLimitStoreMockup;
     public readonly instanceId: string = crypto.randomUUID();
     public readonly dispatched: Dispatched[] = [];
     // Apps with a connected or resumable session (for the inactivity cleanup).
@@ -64,6 +69,7 @@ export class GatewayMockup {
     public readonly appStore: AppStore = new AppStore();
     public readonly appAuthenticator: AppAuthenticator = new AppAuthenticator();
     public readonly metrics: MetricsRegistry = new MetricsRegistry();
+    public readonly rateLimiter: TwitchRateLimiter = new TwitchRateLimiter();
     public readonly appBotUserService: AppBotUserService = new AppBotUserService();
     public readonly appSetupService: AppSetupService = new AppSetupService();
     public readonly appConduitCheckService: AppConduitCheckService = new AppConduitCheckService();
@@ -93,6 +99,7 @@ export class GatewayMockup {
         this.redis = sharedWith?.redis ?? new RedisClientMockup();
         this.locks = sharedWith?.locks ?? new LockStoreMockup();
         this.authFailures = sharedWith?.authFailures ?? new AppAuthFailureStoreMockup();
+        this.rateLimits = sharedWith?.rateLimits ?? new TwitchRateLimitStoreMockup();
         const config: ConfigValues = loadConfig(env);
         const beans: Record<string, object> = {
             configManager: new ConfigManagerMockup(config),
@@ -106,6 +113,8 @@ export class GatewayMockup {
             appAuthFailureStore: this.authFailures,
             appAuthFailureLimiter: new AppAuthFailureLimiter(),
             twitchClient: new TwitchClient(),
+            twitchRateLimiter: this.rateLimiter,
+            twitchRateLimitStore: this.rateLimits,
             appStore: this.appStore,
             appAuthenticator: this.appAuthenticator,
             appBotUserService: this.appBotUserService,
@@ -121,6 +130,9 @@ export class GatewayMockup {
             eventSubReconcileService: new EventSubReconcileService(),
             eventSubPublicSubscriptionManager: this.publicSubscriptionManager,
             eventSubMessageHandler: new EventSubMessageHandler(),
+            // Registered too, so their beans are this instance's – not those of an instance created later.
+            eventSubWebhookController: this.webhookController,
+            eventSubSubscriptionController: this.subscriptionController,
             lockStore: this.locks,
             lockService: new LockService(),
             instanceManager: {instanceId: this.instanceId},
@@ -184,8 +196,9 @@ export class GatewayMockup {
         }
     }
 
-    /** Puts the real fetch back (the first instance does). */
+    /** Puts the real fetch back (the first instance does) and ends the waits for Twitch's rate limit. */
     public dispose(): void {
+        this.rateLimiter.stop();
         this.fetchSpy?.mockRestore();
     }
 }

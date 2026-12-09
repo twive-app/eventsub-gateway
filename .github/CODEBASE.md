@@ -12,7 +12,7 @@ links to its skill. Much of it is checked by ESLint (`bun run lint:check`); the 
 | [`code-conventions`](../.claude/skills/code-conventions/SKILL.md)   | beans, types, formatting, logging, HTTP, configuration, Redis    |
 | [`testing`](../.claude/skills/testing/SKILL.md)                     | unit tests, flows, integration tests, docs tests, mockups        |
 | [`gateway-protocol`](../.claude/skills/gateway-protocol/SKILL.md)   | how the WebSocket protocol is built and changed safely           |
-| [`twitch-eventsub`](../.claude/skills/twitch-eventsub/SKILL.md)     | credentials, conduits, the webhook, scope rules, subscriptions   |
+| [`twitch-eventsub`](../.claude/skills/twitch-eventsub/SKILL.md)     | credentials, conduits, webhook, scope rules, rate limit          |
 | [`build-and-release`](../.claude/skills/build-and-release/SKILL.md) | CLI, executable, Docker image, workflows, releases               |
 
 **NOTE**: When you change the structure or one of the rules, update its skill in the same pull request – and this
@@ -109,10 +109,10 @@ Redis (`TEST_REDIS_URL`, see the Contributing Guide).
 test/
 ├── helpers.ts    loadConfig(), provideBean(); registers a MetricsRegistry every test can count with
 ├── mockups/      stand-ins: TwitchMockup, RedisClientMockup, LockStoreMockup, AppAuthFailureStoreMockup,
-│                 GatewayMockup, ConfigManagerMockup, LoggerMockup, WebSocketMockup
+│                 TwitchRateLimitStoreMockup, GatewayMockup, ConfigManagerMockup, LoggerMockup, WebSocketMockup
 ├── unit/         one class at a time, same structure as src/ (unit/twitch/eventsub/EventSubScopeService.test.ts)
 ├── flows/        the gateway as a whole against TwitchMockup (setup, authorization, public subscriptions, conduit
-│                 check, Redis loss, cleanup, subscription limit, metrics)
+│                 check, Redis loss, cleanup, subscription limit, rate limit, metrics)
 ├── integration/  the Redis code against a real Redis, same structure as src/ – TestRedis.ts connects
 └── docs/         the docs against the code: the tables of docs/GATEWAY.md, the src/ tree of the project-structure skill
 ```
@@ -126,6 +126,10 @@ Twitch types and endpoints come from [`twitch-dev-types`](https://github.com/twi
 missing ones there. A new subscription type or scope is a rule in `twitch/eventsub/EventSubScopeRules.ts` with the
 highest version Twitch offers, plus a test:
 [`twitch-eventsub` → Adding a subscription type or scope](../.claude/skills/twitch-eventsub/SKILL.md#adding-a-subscription-type-or-scope).
+
+Every Helix call names its priority (`interactive` when a client or HTTP caller waits, otherwise `background`) and
+goes through the app's request bucket in Redis:
+[`twitch-eventsub` → Twitch's rate limit](../.claude/skills/twitch-eventsub/SKILL.md#twitchs-rate-limit).
 
 The WebSocket protocol is public API – how to change it:
 [`gateway-protocol`](../.claude/skills/gateway-protocol/SKILL.md) and [`docs/GATEWAY.md`](../docs/GATEWAY.md).

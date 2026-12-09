@@ -164,7 +164,7 @@ The gateway is configured only through environment variables. A new option needs
 1. a field in the schema in `src/core/config/ConfigSchema.ts` with a sensible `.default()` (or `required: true` in its
    mapping if there is no sensible default)
 2. an entry in `envMappings` in `src/core/config/EnvMapping.ts` (`SECTION_KEY` in upper snake case, the parser –
-   `text`, `integer`, `flag` or `list` –, `file: true` for secrets that may also come from `<NAME>_FILE`)
+   `text`, `integer`, `decimal`, `flag` or `list` –, `file: true` for secrets that may also come from `<NAME>_FILE`)
 3. the variable with a short comment and its default in
    [`.env.example`](https://github.com/twive-app/eventsub-gateway/blob/main/.env.example) – a test checks that every
    variable there has a mapping and the other way round

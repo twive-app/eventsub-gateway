@@ -2,6 +2,7 @@ import type {EventSubSubscription} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
+import {TwitchRateLimitHelper} from "@twitch/TwitchRateLimitHelper.ts";
 import type {App, AppStore, PublicSubscription} from "@twitch/app/AppStore.ts";
 import type {EventSubScopeService} from "@twitch/eventsub/EventSubScopeService.ts";
 import {EventSubSubscriptionHelper} from "@twitch/eventsub/EventSubSubscriptionHelper.ts";
@@ -10,7 +11,7 @@ import type {EventSubUserSubscriptionManager} from "@twitch/eventsub/EventSubUse
 
 /**
  * Brings the subscriptions of an app in line after the bot or the subscription types changed: deletes what no longer
- * fits, then restores the users – one run per app at a time across every instance.
+ * fits, then restores the users – one run per app at a time across every instance, as background work.
  */
 @Bean()
 export class EventSubReconcileService {
@@ -67,6 +68,8 @@ export class EventSubReconcileService {
                     this.reconcileOnce(clientId, token),
                 );
             } catch (error) {
+                // The gateway shuts down – the next IDENTIFY with a change reconciles again.
+                if (TwitchRateLimitHelper.isAborted(error)) return;
                 this.logger.error("EVENTSUB", "Could not reconcile the subscriptions", {
                     app: clientId,
                 }, error);
@@ -93,6 +96,8 @@ export class EventSubReconcileService {
         const subs: EventSubSubscription[] | null = await this.eventSubSubscriptionManager.getSubscriptions(
             accessToken,
             clientId,
+            {},
+            "background",
         );
         if (!subs) return;
         const publicKeys: Set<string> = new Set<string>((await this.appStore.getPublicSubscriptions(clientId))
@@ -110,7 +115,7 @@ export class EventSubReconcileService {
             const unwanted: boolean = EventSubSubscriptionHelper.getConditionUserId(sub) !== null
                 && !EventSubSubscriptionHelper.isWantedType(app.subscriptionTypes, sub.type);
             if ((otherBot || unwanted)
-                && await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, clientId)
+                && await this.eventSubSubscriptionManager.unsubscribe(sub, accessToken, clientId, "background")
             ) removed++;
         }
 

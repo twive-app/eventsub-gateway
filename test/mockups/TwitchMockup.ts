@@ -29,6 +29,12 @@ export interface RecordedRequest {
 /** What the next matching call answers instead of the normal behavior. */
 type InjectedFailure = number | "network";
 
+/** Twitch's request bucket of one app: points left and when they were counted. */
+interface HelixBucket {
+    remaining: number;
+    updatedAt: number;
+}
+
 /** Hands a webhook to the gateway – usually EventSubWebhookController.handleCallback. */
 export type WebhookReceiver = (request: Request) => Promise<Response>;
 
@@ -67,6 +73,8 @@ const pageSize: number = 100;
 export class TwitchMockup {
     public readonly requests: RecordedRequest[] = [];
     public maxTotalCost: number = 10000;
+    // Size of every app's Helix bucket (Ratelimit-Limit), refilled evenly within a minute.
+    public rateLimitPoints: number = 800;
 
     private readonly apps: Map<string, string> = new Map<string, string>();
     private readonly tokens: Map<string, string> = new Map<string, string>();
@@ -76,6 +84,7 @@ export class TwitchMockup {
     private readonly authorizations: Map<string, Map<string, string[]>> = new Map<string, Map<string, string[]>>();
     private readonly unknownUsers: Set<string> = new Set<string>();
     private readonly failures: Map<string, InjectedFailure[]> = new Map<string, InjectedFailure[]>();
+    private readonly helixBuckets: Map<string, HelixBucket> = new Map<string, HelixBucket>();
     private readonly interruptions: Map<string, (() => Promise<void>)[]> = new Map<string, (() => Promise<void>)[]>();
     private receiver: WebhookReceiver | null = null;
     // The gateway's callback can't be reached – no challenge, no notification arrives.
@@ -120,6 +129,18 @@ export class TwitchMockup {
     }
 
     // ---- what users and Twitch do -----------------------------------------------------------------------------------
+
+    /** The developer spends points of the app's Helix bucket with the app token, outside the gateway. */
+    public spend(clientId: string, points: number): this {
+        const bucket: HelixBucket = this.helixBucket(clientId);
+        bucket.remaining = Math.max(0, bucket.remaining - points);
+        return this;
+    }
+
+    /** Points left in the app's Helix bucket right now. */
+    public rateLimitRemaining(clientId: string): number {
+        return this.helixBucket(clientId).remaining;
+    }
 
     /** A user authorizes the app – Twitch sends user.authorization.grant to the app's subscriptions. */
     public async authorize(clientId: string, userId: string, scopes: string[]): Promise<void> {
@@ -236,7 +257,19 @@ export class TwitchMockup {
             return Response.json({error: "Injected", status: failure, message: `injected ${failure}`}, {status: failure, headers});
         }
 
+        // Helix counts every call against the app's bucket and reports it in the Ratelimit-* headers.
+        const clientId: string | null = url.host === "api.twitch.tv" ? request.headers.get("Client-Id") : null;
+        if (clientId && this.helixBucket(clientId).remaining < 1) {
+            return TwitchMockup.error(429, "Too Many Requests", this.rateLimitHeaders(clientId));
+        }
+        if (clientId) this.helixBucket(clientId).remaining--;
+
         const response: Response = await this.answer(request, url, route);
+        if (clientId) {
+            for (const [name, value] of Object.entries(this.rateLimitHeaders(clientId))) {
+                response.headers.set(name, value);
+            }
+        }
         await this.interruptions.get(route)?.shift()?.();
         return response;
     };
@@ -495,6 +528,33 @@ export class TwitchMockup {
 
     // ---- helpers
     // ------------------------------------------------------------------------------------------------------
+
+    /** The app's Helix bucket, refilled for the time since it was last counted. */
+    private helixBucket(clientId: string): HelixBucket {
+        const now: number = Date.now();
+        const bucket: HelixBucket = this.helixBuckets.get(clientId) ?? {
+            remaining: this.rateLimitPoints,
+            updatedAt: now,
+        };
+        bucket.remaining = Math.min(
+            this.rateLimitPoints,
+            bucket.remaining + (now - bucket.updatedAt) * this.rateLimitPoints / 60000,
+        );
+        bucket.updatedAt = now;
+        this.helixBuckets.set(clientId, bucket);
+        return bucket;
+    }
+
+    /** Ratelimit-Limit, -Remaining (whole points) and -Reset (when the bucket is full again, in seconds). */
+    private rateLimitHeaders(clientId: string): Record<string, string> {
+        const bucket: HelixBucket = this.helixBucket(clientId);
+        const fullInMs: number = (this.rateLimitPoints - bucket.remaining) * 60000 / this.rateLimitPoints;
+        return {
+            "Ratelimit-Limit": String(this.rateLimitPoints),
+            "Ratelimit-Remaining": String(Math.floor(bucket.remaining)),
+            "Ratelimit-Reset": String(Math.ceil((Date.now() + fullInMs) / 1000)),
+        };
+    }
 
     private usersOf(clientId: string): Map<string, string[]> {
         let users: Map<string, string[]> | undefined = this.authorizations.get(clientId);

@@ -2,6 +2,7 @@ import {Autowired, Bean, Cron} from "@core/bean/BeanDecorators.ts";
 import type {LockService} from "@core/lock/LockService.ts";
 import type {LogFields, Logger} from "@core/logging/Logger.ts";
 import type {TwitchClient, TwitchSubscriptionUsage} from "@twitch/TwitchClient.ts";
+import {TwitchRateLimitHelper} from "@twitch/TwitchRateLimitHelper.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
 import type {AppStore} from "@twitch/app/AppStore.ts";
 import type {
@@ -106,8 +107,14 @@ export class EventSubLimitService {
                         continue;
                     }
 
-                    await this.record(clientId, await this.twitchClient.getSubscriptionUsage({accessToken, clientId}));
+                    await this.record(clientId, await this.twitchClient.getSubscriptionUsage({
+                        accessToken,
+                        clientId,
+                        priority: "background",
+                    }));
                 } catch (error) {
+                    // The gateway shuts down – the next run goes on.
+                    if (TwitchRateLimitHelper.isAborted(error)) return;
                     this.logger.warnThrottled("EVENTSUB", "Could not check the subscription limit", {
                         app: clientId,
                     }, error);

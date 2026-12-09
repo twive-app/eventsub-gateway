@@ -1,7 +1,7 @@
 import type {ZodType} from "zod";
 import {Bean} from "@core/bean/BeanDecorators.ts";
 
-type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
+export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
 
 /** The request behind an HttpError and the response headers – for the error log (secrets are redacted there). */
 export interface HttpExchange {
@@ -38,6 +38,19 @@ export class HttpError extends Error {
 
 type Headers = Record<string, string>;
 
+/** A 2xx response: the parsed body and the response headers (names in lower case). */
+export interface HttpResponse<T> {
+    body: T;
+    headers: Headers;
+}
+
+/** What `exchange()` sends: query parameters (GET, DELETE) or a JSON body (POST, PATCH, PUT), and headers. */
+export interface HttpExchangeRequest {
+    params?: object;
+    data?: object;
+    headers?: Headers;
+}
+
 const requestTimeoutMs: number = 10000;
 
 /** Appends params as query string; arrays become repeated parameters (?id=1&id=2). */
@@ -59,22 +72,16 @@ function buildUrl(endpoint: string, params?: object): string {
 export class HttpClient {
     /** POST with a JSON body. */
     public async post<T>(url: string, data: object, headers?: Headers, schema?: ZodType<T>): Promise<T> {
-        return await this.request("POST", url, data, headers, schema);
+        return (await this.request("POST", url, data, headers, schema)).body;
     }
 
-    /** GET with query parameters. */
-    public async get<T>(url: string, params?: object, headers?: Headers, schema?: ZodType<T>): Promise<T> {
-        return await this.request("GET", buildUrl(url, params), undefined, headers, schema);
-    }
-
-    /** DELETE with query parameters. */
-    public async delete<T>(url: string, params?: object, headers?: Headers, schema?: ZodType<T>): Promise<T> {
-        return await this.request("DELETE", buildUrl(url, params), undefined, headers, schema);
-    }
-
-    /** PATCH with a JSON body. */
-    public async patch<T>(url: string, data: object, headers?: Headers, schema?: ZodType<T>): Promise<T> {
-        return await this.request("PATCH", url, data, headers, schema);
+    /** Any method with the response headers – for APIs that report limits in them (Twitch's Ratelimit-*). */
+    public async exchange<T>(
+        method: HttpMethod,
+        url: string,
+        request: HttpExchangeRequest = {},
+    ): Promise<HttpResponse<T>> {
+        return await this.request<T>(method, buildUrl(url, request.params), request.data, request.headers);
     }
 
     /** Sends the request; a non-2xx status throws HttpError. */
@@ -84,7 +91,7 @@ export class HttpClient {
         data?: object,
         headers?: Headers,
         schema?: ZodType<T>,
-    ): Promise<T> {
+    ): Promise<HttpResponse<T>> {
         const requestHeaders: Headers = {
             "Content-Type": "application/json",
             ...headers,
@@ -98,16 +105,19 @@ export class HttpClient {
 
         // The body is read first, so an HttpError carries the error response of the API.
         const body: unknown = this.parseBody(await response.text());
+        const responseHeaders: Headers = Object.fromEntries(response.headers.entries());
         if (!response.ok) {
             throw new HttpError(response.status, method, url, body, {
                 requestHeaders,
                 requestBody: data,
-                responseHeaders: Object.fromEntries(response.headers.entries()),
+                responseHeaders,
             });
         }
 
-        if (schema) return schema.parse(body);
-        return body as T;
+        return {
+            body: schema ? schema.parse(body) : body as T,
+            headers: responseHeaders,
+        };
     }
 
     /** JSON if possible, otherwise the raw text. */

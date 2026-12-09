@@ -6,11 +6,16 @@ const secret: string = "client-secret";
 const bot: string = "999";
 let gateway: GatewayMockup;
 
-beforeEach(async (): Promise<void> => {
-    gateway = new GatewayMockup();
+/** A gateway with the app identified and its bot authorized. */
+async function start(env: Record<string, string> = {}): Promise<void> {
+    gateway = new GatewayMockup(env);
     gateway.twitch.registerApp(clientId, secret);
     await gateway.twitch.authorize(clientId, bot, ["user:read:chat", "user:bot"]);
     await gateway.identify(clientId, secret, bot);
+}
+
+beforeEach(async (): Promise<void> => {
+    await start();
 });
 
 afterEach((): void => {
@@ -204,6 +209,13 @@ describe("a revoke while the gateway restores the users", (): void => {
 });
 
 describe("Twitch's rate limit", (): void => {
+    // Without a reserve the background work only waits for the one point it needs once Twitch said the bucket is
+    // empty – the reserve itself is tested in RateLimit.test.ts.
+    beforeEach(async (): Promise<void> => {
+        gateway.dispose();
+        await start({TWITCH_RATE_LIMIT_RESERVE: "0"});
+    });
+
     test("a request over the budget waits for the reset and is sent again – nothing fails", async (): Promise<void> => {
         gateway.twitch.failNext("POST /eventsub/subscriptions", 429, 2);
         await gateway.twitch.authorize(clientId, "111", ["bits:read"]);
@@ -213,11 +225,22 @@ describe("Twitch's rate limit", (): void => {
         expect(gateway.logger.messages("warn")).toContain("Twitch rate limit reached, waiting for the reset");
     });
 
-    test("after a few retries it gives up – the subscription fails like any other error", async (): Promise<void> => {
-        gateway.twitch.failNext("POST /eventsub/subscriptions", 429, 4);
+    test("background work keeps trying until Twitch lets it through – the rate limit is no SUBSCRIPTION_FAILED", async (): Promise<void> => {
+        gateway.twitch.failNext("POST /eventsub/subscriptions", 429, 6);
         await gateway.twitch.authorize(clientId, "111", ["bits:read"]);
 
-        await gateway.waitFor((): boolean => gateway.events(clientId, "SUBSCRIPTION_FAILED").length > 0, 5000);
-        expect((gateway.events(clientId, "SUBSCRIPTION_FAILED")[0].data as {status: number}).status).toBe(429);
+        await gateway.waitFor((): boolean => gateway.twitch.subscriptionSummary(clientId).includes("channel.cheer 111"), 4000);
+        expect(gateway.events(clientId, "SUBSCRIPTION_FAILED")).toEqual([]);
+        expect(gateway.metrics.get("twitch_rate_limit_waits")).toBe(6);
+    });
+
+    test("IDENTIFY gives up after a few retries – the setup fails, but without SUBSCRIPTION_FAILED", async (): Promise<void> => {
+        const otherApp: string = "otherappuoqcoxypju8c569th9wz7q5";
+        gateway.twitch.registerApp(otherApp, secret);
+        gateway.twitch.failNext("POST /eventsub/subscriptions", 429, 8);
+
+        expect(await gateway.identify(otherApp, secret)).toBeNull();
+        expect(gateway.events(otherApp, "SUBSCRIPTION_FAILED")).toEqual([]);
+        expect(gateway.logger.messages("warn")).toContain("Subscribe postponed: Twitch's rate limit");
     });
 });

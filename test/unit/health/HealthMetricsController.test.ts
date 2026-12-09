@@ -23,7 +23,13 @@ function controller(metricsToken: string | null = token): HealthMetricsControlle
                 instanceId: "instance-1",
                 uptime: 42,
                 checks: {redis: {ok: false}, gateway: {ok: true}},
-                gateway: {connections: 3, sessions: null, applications: null, applicationsNearLimit: 1},
+                gateway: {
+                    connections: 3,
+                    sessions: null,
+                    applications: null,
+                    applicationsNearLimit: 1,
+                    applicationsRateLimited: 2,
+                },
             },
         }),
     });
@@ -62,6 +68,7 @@ describe("HealthMetricsController", (): void => {
         expect(text).toContain("eventsub_gateway_check_up{check=\"gateway\"} 1");
         expect(text).toContain("eventsub_gateway_connections 3");
         expect(text).toContain("eventsub_gateway_applications_near_limit 1");
+        expect(text).toContain("eventsub_gateway_applications_rate_limited 2");
         expect(text).toContain("eventsub_gateway_info{version=\"1.2.3\"} 1");
         expect(text).not.toContain("eventsub_gateway_sessions ");
         expect(text).toContain("eventsub_gateway_webhook_messages_total{result=\"accepted\",type=\"notification\"} 1");

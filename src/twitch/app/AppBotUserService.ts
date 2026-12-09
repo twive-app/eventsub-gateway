@@ -88,9 +88,11 @@ export class AppBotUserService {
     /** Whether the bot user exists – a Helix failure doesn't block IDENTIFY, only a clear "no" does. */
     private async botUserExists(clientId: string, botUserId: string, accessToken: string): Promise<boolean> {
         try {
+            // IDENTIFY waits for it.
             const response: RESTGetUsersResponseBody = await this.twitchClient.getUsersById([botUserId], {
                 accessToken,
                 clientId,
+                priority: "interactive",
             });
             return response.data.length > 0;
         } catch (error) {

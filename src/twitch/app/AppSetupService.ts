@@ -2,6 +2,7 @@ import type {RESTPostEventSubSubscriptionRequestBody} from "twitch-dev-types";
 import {Autowired, Bean} from "@core/bean/BeanDecorators.ts";
 import type {LockService} from "@core/lock/LockService.ts";
 import type {Logger} from "@core/logging/Logger.ts";
+import type {TwitchRequestPriority} from "@twitch/TwitchRateLimitHelper.ts";
 import type {App, AppStore} from "@twitch/app/AppStore.ts";
 import type {ClientCredentials} from "@twitch/app/AppAuthenticator.ts";
 import type {BotUserUpdate} from "@twitch/app/AppBotUserService.ts";
@@ -94,7 +95,7 @@ export class AppSetupService {
         await this.appStore.markActive(clientId);
 
         const result: AppSetupResult | null = await this.shareSetup(clientId, (): Promise<AppSetupResult | null> =>
-            this.runSetup(clientId, credentials.accessToken),
+            this.runSetup(clientId, credentials.accessToken, "interactive"),
         );
 
         // A setup that restored everything on a new conduit – with this bot and these types – needs no reconcile.
@@ -107,13 +108,14 @@ export class AppSetupService {
     }
 
     /**
-     * Twitch deleted the conduit while clients were connected: a full setup on a new conduit. Null if nothing was
-     * repaired – an IDENTIFY set up a new one meanwhile, the inactivity cleanup removed it, or Twitch failed.
+     * Twitch deleted the conduit while clients were connected: a full setup on a new conduit (background work). Null
+     * if nothing was repaired – an IDENTIFY set up a new one meanwhile, the inactivity cleanup removed it, or Twitch
+     * failed.
      */
     public async repairConduit(clientId: string, conduitId: string, accessToken: string): Promise<App | null> {
         const result: AppSetupResult | null = await this.shareSetup(clientId, async (): SetupRun => {
             if ((await this.appStore.find(clientId))?.conduitId !== conduitId) return null;
-            return await this.runSetup(clientId, accessToken);
+            return await this.runSetup(clientId, accessToken, "background");
         });
         return result?.app ?? null;
     }
@@ -132,7 +134,12 @@ export class AppSetupService {
             const app: App | null = await this.appStore.find(clientId);
             if (!app || app.conduitId !== conduitId || app.hasAuthorizationSubscriptions) return null;
 
-            const updated: App | null = await this.createAuthorizationSubscriptions(app, conduitId, accessToken);
+            const updated: App | null = await this.createAuthorizationSubscriptions(
+                app,
+                conduitId,
+                accessToken,
+                "background",
+            );
             return updated ? {
                 app: updated,
                 restoredOnNewConduit: false,
@@ -159,20 +166,32 @@ export class AppSetupService {
         return await running;
     }
 
-    /** Conduit, then the authorization subscriptions (once), then the subscriptions of every known user. */
-    private async runSetup(clientId: string, accessToken: string): Promise<AppSetupResult | null> {
+    /**
+     * Conduit, then the authorization subscriptions (once), then the subscriptions of every known user. `priority` is
+     * for the conduit and the authorization subscriptions – the users are restored as background work.
+     */
+    private async runSetup(
+        clientId: string,
+        accessToken: string,
+        priority: TwitchRequestPriority,
+    ): Promise<AppSetupResult | null> {
         const app: App = await this.appStore.findOrCreate(clientId);
 
-        const conduit: EventSubConduitResult | null = await this.eventSubConduitManager.ensureConduit(app, accessToken);
+        const conduit: EventSubConduitResult | null = await this.eventSubConduitManager.ensureConduit(
+            app,
+            accessToken,
+            priority,
+        );
         if (!conduit) return null;
 
-        const result: AppSetupResult | null = await this.setUpConduit(app, conduit, accessToken);
+        const result: AppSetupResult | null = await this.setUpConduit(app, conduit, accessToken, priority);
         // Only after their users were taken over – a failed setup keeps them for the next IDENTIFY.
         if (result && conduit.orphanedConduitIds.length > 0) {
             await this.eventSubConduitManager.removeOrphanedConduits(
                 result.app,
                 accessToken,
                 conduit.orphanedConduitIds,
+                priority,
             );
         }
         return result;
@@ -183,6 +202,7 @@ export class AppSetupService {
         current: App,
         conduit: EventSubConduitResult,
         accessToken: string,
+        priority: TwitchRequestPriority,
     ): Promise<AppSetupResult | null> {
         const clientId: string = current.clientId;
         let app: App = current;
@@ -204,7 +224,12 @@ export class AppSetupService {
             };
         }
 
-        const updated: App | null = await this.createAuthorizationSubscriptions(app, conduit.conduitId, accessToken);
+        const updated: App | null = await this.createAuthorizationSubscriptions(
+            app,
+            conduit.conduitId,
+            accessToken,
+            priority,
+        );
         if (!updated) return null;
         app = updated;
 
@@ -229,12 +254,18 @@ export class AppSetupService {
         app: App,
         conduitId: string,
         accessToken: string,
+        priority: TwitchRequestPriority,
     ): Promise<App | null> {
         const subscriptions: RESTPostEventSubSubscriptionRequestBody[] = this.eventSubScopeService.appSubscriptions(
             app.clientId,
             EventSubSubscriptionHelper.conduitTransport(conduitId),
         );
-        if (!await this.eventSubSubscriptionManager.subscribe(subscriptions, accessToken, app.clientId)) return null;
+        if (!await this.eventSubSubscriptionManager.subscribe(
+            subscriptions,
+            accessToken,
+            app.clientId,
+            priority,
+        )) return null;
 
         return await this.appStore.update(app.clientId, {
             hasAuthorizationSubscriptions: true,

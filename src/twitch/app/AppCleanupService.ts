@@ -3,6 +3,7 @@ import type {ConfigManager, ConfigValues} from "@core/config/ConfigManager.ts";
 import type {LockService} from "@core/lock/LockService.ts";
 import type {LogFields, Logger} from "@core/logging/Logger.ts";
 import type {SessionStore} from "@gateway/session/SessionStore.ts";
+import {TwitchRateLimitHelper} from "@twitch/TwitchRateLimitHelper.ts";
 import type {AppAuthenticator} from "@twitch/app/AppAuthenticator.ts";
 import type {App, AppStore} from "@twitch/app/AppStore.ts";
 import type {EventSubConduitManager} from "@twitch/eventsub/EventSubConduitManager.ts";
@@ -56,6 +57,8 @@ export class AppCleanupService {
                 try {
                     await this.checkApp(clientId, inactiveAppDays, appRetentionDays);
                 } catch (error) {
+                    // The gateway shuts down – the next run goes on.
+                    if (TwitchRateLimitHelper.isAborted(error)) return;
                     this.logger.error("APP", "Inactivity check failed", {
                         id: clientId,
                     }, error);

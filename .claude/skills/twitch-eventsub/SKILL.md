@@ -1,6 +1,6 @@
 ---
 name: twitch-eventsub
-description: How the EventSub Gateway talks to Twitch – twitch-dev-types, app credentials and tokens, the IDENTIFY setup (conduit, authorization subscriptions, bot user, subscriptionTypes), the webhook, scope-to-subscription rules and versions, grants, revokes and revocations, public subscriptions and /twitch/subscriptions, the background jobs (conduit check, token renewal, limit, cleanup) and debugging missing events. Use when touching src/twitch/, adding an EventSub type or scope, or when events don't arrive.
+description: How the EventSub Gateway talks to Twitch – twitch-dev-types, app credentials and tokens, the IDENTIFY setup (conduit, authorization subscriptions, bot user, subscriptionTypes), the webhook, scope-to-subscription rules and versions, grants, revokes and revocations, public subscriptions and /twitch/subscriptions, the background jobs (conduit check, token renewal, limit, cleanup), Twitch's rate limit (the request bucket per app in Redis, interactive and background priority) and debugging missing events. Use when touching src/twitch/, adding an EventSub type, scope or Helix call, or when events don't arrive.
 ---
 
 # Twitch and EventSub
@@ -9,8 +9,9 @@ description: How the EventSub Gateway talks to Twitch – twitch-dev-types, app 
   since v2: `API…` data objects, `REST<Method><Thing>QueryParams` / `…RequestBody` / `…ResponseBody`,
   `EventSubSubscriptionType`, `AccessTokenScopes`, `APIEndpoint`/`OAuth2Endpoint`. Missing or wrong types are fixed
   there and released – never declared locally.
-- Every HTTP call to Twitch is a method of `src/twitch/TwitchClient.ts` with `AppAuth = {accessToken, clientId}`; it
-  waits for Twitch's request budget on a 429 with `Ratelimit-Remaining: 0`.
+- Every HTTP call to Twitch is a method of `src/twitch/TwitchClient.ts` with
+  `AppAuth = {accessToken, clientId, priority}` – every Helix call goes through the app's request bucket
+  ([Twitch's rate limit](#twitchs-rate-limit)).
 - Source of truth for types, versions, conditions and scopes: the
   [EventSub reference](https://dev.twitch.tv/docs/eventsub/reference) – never from memory.
 
@@ -128,6 +129,46 @@ query parameter says which app a message belongs to.
   RESUMED hands it over.
 - Background work gets the token with `AppAuthenticator.getAppAccessToken(clientId)` – `null` means it already
   logged, abort. Managers take the token as a parameter.
+
+## Twitch's rate limit
+
+Twitch gives every client id **one** bucket for app access token calls: 800 points, refilled evenly within a minute
+(Ratelimit-Limit can say otherwise), a call costs 1. Every instance and the developer (READY hands out the token) share
+it; user access tokens have a bucket per user. The OAuth endpoint (id.twitch.tv) is not part of it –
+`AppAuthFailureLimiter` protects that one.
+
+```
+TwitchClient.helix(method, url, {accessToken, clientId, priority}, request)
+ ├─ TwitchRateLimiter.acquire(clientId, priority)   points from the bucket or wait (one waiter per app and priority
+ │    └─ TwitchRateLimitStore.take()                 per process asks Redis); Redis down → a bucket of this process
+ ├─ HttpClient.exchange()                           the call, with the response headers
+ ├─ TwitchRateLimiter.sync(clientId, headers)       bucket = min(own, Ratelimit-Remaining – developer's part), takes
+ │                                                  over Ratelimit-Limit – also after an error response
+ └─ 429 with Ratelimit-Remaining: 0 anyway          wait for Ratelimit-Reset (≤ 60 s): interactive 3 retries,
+                                                    background until it goes through
+```
+
+- **The bucket** is `app:<clientId>:rate-limit` (HASH `tokens`, `updatedAt`, `limit`, TTL 10 min): Lua scripts in
+  `TwitchRateLimitStore` on Redis's clock (`TIME`), the same math in `TwitchRateLimitHelper` for this process's own
+  bucket while Redis is down (and for the tests). `TWITCH_RATE_LIMIT_SHARE` shrinks the gateway's bucket to
+  `limit × share` (refilled at that rate) and subtracts the developer's part from `Ratelimit-Remaining`.
+- **Every Helix call names its priority** – `AppAuth.priority` is required; manager methods used by both kinds take a
+  `priority` parameter that defaults to `"background"`, so nothing uses the reserve by accident:
+  - `interactive` – someone waits for the answer: IDENTIFY/RESUME (bot check in `AppBotUserService`, conduit and
+    authorization subscriptions in `AppSetupService.setupApplication`) and `/twitch/subscriptions`
+    (`EventSubPublicSubscriptionManager` list, create, delete). It may use the reserve, waits at most a minute for the
+    bucket, gives up after 3 × 429 (no `SUBSCRIPTION_FAILED` for that – `createSubscriptions` marks it failed only).
+  - `background` – everything else: grants, resyncs and restores (`EventSubUserSubscriptionManager`, always), restoring
+    public subscriptions, the reconcile, the conduit check and its repair, the limit check, the cleanup. It leaves
+    `TWITCH_RATE_LIMIT_RESERVE` points and waits as long as it takes – the rate limit never fails it.
+  - An IDENTIFY that creates a conduit sets up the conduit interactively, then restores the users as background work.
+- **Shutdown:** `TwitchRateLimiter.stop()` (`@ShutdownHook(5)`, before the gateway and the webhook processing wait for
+  running work) ends every wait with `TwitchRateLimitHelper.abortedError()`. Code that catches Twitch errors rethrows
+  it (`TwitchRateLimitHelper.isAborted`), so loops stop instead of logging every remaining user, and logs nothing for
+  it.
+- **Visible:** `twitch_rate_limit_throttled_total{priority}` and `twitch_rate_limit_wait_seconds_total{priority}`
+  (waits for the bucket), `twitch_rate_limit_waits_total` (real 429s), `gateway.applicationsRateLimited` in `/health`
+  (apps below the reserve, from Redis), one `info` per app and minute when background work waits longer than 5 s.
 
 ## Debugging missing events
 

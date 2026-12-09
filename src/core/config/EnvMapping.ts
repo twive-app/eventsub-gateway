@@ -4,6 +4,7 @@ import z from "zod";
 export const envParsers = {
     text: z.string(),
     integer: z.coerce.number().int(),
+    decimal: z.coerce.number(),
     flag: z.stringbool(),
     list: z.string().transform((value: string): string[] =>
         value.split(",").map((item: string): string => item.trim()).filter(Boolean),
@@ -195,5 +196,15 @@ export const envMappings: EnvMapping[] = [
         parser: "text",
         file: true,
         required: true,
+    },
+    {
+        variable: "TWITCH_RATE_LIMIT_RESERVE",
+        path: ["twitch", "rateLimit", "reserve"],
+        parser: "integer",
+    },
+    {
+        variable: "TWITCH_RATE_LIMIT_SHARE",
+        path: ["twitch", "rateLimit", "share"],
+        parser: "decimal",
     },
 ];
