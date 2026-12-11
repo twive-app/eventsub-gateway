@@ -52,7 +52,7 @@ ARG REVISION
 LABEL org.opencontainers.image.source="https://github.com/twive-app/eventsub-gateway" \
       org.opencontainers.image.title="EventSub Gateway" \
       org.opencontainers.image.vendor="twive.app" \
-      org.opencontainers.image.description="A self-hosted gateway that does all the Twitch EventSub work for you and delivers every event to your apps over a single WebSocket connection" \
+      org.opencontainers.image.description="A gateway that does all the Twitch EventSub work for you and delivers every event to your apps over a single WebSocket connection" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION:-0.0.0}" \
       org.opencontainers.image.revision="${REVISION}"

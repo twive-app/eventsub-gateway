@@ -2,7 +2,7 @@
 
 Welcome to **EventSub Gateway**, a part of *[twive.app](https://twive.app)*! Thanks for wanting to help.
 
-The gateway is a self-hosted service written in TypeScript on [Bun](https://bun.com): it receives Twitch EventSub
+The gateway is a service written in TypeScript on [Bun](https://bun.com): it receives Twitch EventSub
 webhooks through one conduit per application, subscribes authorized users automatically and forwards every event over a
 WebSocket to the application's clients. [Redis](https://redis.io) is its only datastore. To run it from source you need
 Bun and a Redis – to try it end to end also a Twitch application.

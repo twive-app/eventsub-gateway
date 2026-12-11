@@ -1,4 +1,4 @@
-# EventSub Gateway powered by twive.app – Redis + gateway for self-hosting and local development. The Caddyfile (load
+# EventSub Gateway powered by twive.app – Redis + gateway for a server and for local development. The Caddyfile (load
 # balancer) belongs next to this file.
 #   cp .env.example .env    # fill in the REQUIRED block (TWITCH_WEBHOOK_*), secrets stay in .env
 #   docker compose up -d     # published image; `docker compose up --build` builds this repository instead

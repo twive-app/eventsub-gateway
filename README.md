@@ -9,7 +9,7 @@
 <p align="center">
   <strong>
     All of Twitch EventSub through one WebSocket connection. Your app connects with its client id and secret – the
-    self-hosted gateway handles everything around it: the conduit, creating subscriptions for every authorized user,
+    gateway handles everything around it: the conduit, creating subscriptions for every authorized user,
     watching revocations and replaying missed events after a reconnect.
   </strong>
 </p>
@@ -36,7 +36,7 @@ Twitch EventSub ──Webhook──▶ EventSub Gateway powered by twive.app ─
    (conduit)                            (Redis)             (e.g. wss://gateway.example.com)
 ```
 
-You run the gateway once, on your server or your own computer. Every app that connects brings its own Twitch client id
+One gateway serves any number of apps. Every app that connects brings its own Twitch client id
 and secret: the gateway sets up a conduit for it, subscribes to the events of every user who authorizes the app and
 forwards them over the WebSocket – the app needs no webhook endpoint, no conduit and no subscription calls of its own.
 One instance is enough for most; for more connections or no downtime on updates, run

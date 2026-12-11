@@ -1,6 +1,6 @@
 # EventSub Gateway (twive.app)
 
-A self-hosted service (MIT, GitHub org `twive-app`) that does the Twitch EventSub work for apps: every app connects
+A service (MIT, GitHub org `twive-app`) that does the Twitch EventSub work for apps: every app connects
 with its client id and secret over one WebSocket, the gateway creates a conduit for it, subscribes every user who
 authorizes the app, receives the events as webhooks and forwards them as `DISPATCH` – with sessions, sequence numbers,
 RESUME and a replay buffer. TypeScript on **Bun** (runtime, package manager, bundler – no Node.js or npm), Redis as
