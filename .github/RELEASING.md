@@ -131,7 +131,7 @@ Besides the release (`vX.Y.Z`, `latest`, see [section 3](#3-creating-a-release))
 - **`dev`** on every push to `dev`, with the version `<latest tag>-dev.<short sha>`. `skip docker` or `docker skip` in
   the message of the head commit skips it.
 - **The latest release again** every Monday at 00:00 UTC with fresh base images: tags `vX.Y.Z` and `latest`.
-  Prereleases are not rebuilt.
+  Prereleases are not rebuilt – before the first stable release the run finds nothing to rebuild and ends green.
 
 ### Cleanup
 
@@ -194,7 +194,7 @@ version (`v1.2.4`) with the fix.
   minor and patch updates of Dependabot, which then merge into `dev` once the required checks are green – so the
   branch rules of `dev` above must be in place first, or they would merge at once.
 - **Labels:** run *Labels* (`labels.yml`) once by hand – it creates the labels of `.github/labels.yml` that
-  `dependabot.yml` and the issue forms use. Afterwards it runs on every change of that file on `main`.
+  `dependabot.yml` and the issue forms use. Afterward it runs on every change of that file on `main`.
 - **Security:** *Settings → Security* (Advanced Security / Code security): enable the dependency graph (the dependency
   review needs it), Dependabot alerts and private vulnerability reporting (`SECURITY.md` links to it).
 

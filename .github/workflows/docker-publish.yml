@@ -27,9 +27,32 @@ jobs:
     if: "github.repository_owner == 'twive-app' && (github.event_name == 'release' || (github.event_name == 'push' && !contains(github.event.head_commit.message, 'skip docker') && !contains(github.event.head_commit.message, 'docker skip')))"
     uses: ./.github/workflows/ci.yml
 
+  # The weekly rebuild needs GitHub's latest release – prereleases are never "latest", so before the first stable
+  # release there is nothing to rebuild and the run ends green instead of failing every Monday.
+  latest-release:
+    name: Latest release
+    if: github.repository_owner == 'twive-app' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release_info.outputs.tag }}
+    steps:
+      - name: Get latest release tag
+        id: release_info
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LATEST_TAG=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+          if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
+            echo "::notice::No stable release yet – nothing to rebuild"
+            exit 0
+          fi
+          echo "tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+
   build-and-push:
     name: Build and Push
-    needs: checks
+    needs: [checks, latest-release]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -38,27 +61,14 @@ jobs:
       id-token: write         # provenance attestation
       attestations: write
       security-events: write  # vulnerability scan results
-    # Runs when the checks passed, or were skipped for the weekly rebuild – not when [skip docker] skipped them.
-    if: "github.repository_owner == 'twive-app' && !failure() && !cancelled() && (github.event_name == 'schedule' || needs.checks.result == 'success')"
+    # Runs when the checks passed, or for the weekly rebuild when there is a stable release – not when [skip docker]
+    # skipped the checks.
+    if: "github.repository_owner == 'twive-app' && !failure() && !cancelled() && ((github.event_name == 'schedule' && needs.latest-release.outputs.tag != '') || needs.checks.result == 'success')"
     steps:
-      # Fetch the latest release tag before checkout and metadata so we can check out the correct ref and tag the image.
-      - name: Get latest release tag (scheduled)
-        id: release_info
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          LATEST_TAG=$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.tag_name')
-          if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
-            echo "No release found"
-            exit 1
-          fi
-          echo "tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
-
       - name: Code checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.release_info.outputs.tag || github.ref }}
+          ref: ${{ needs.latest-release.outputs.tag || github.ref }}
           fetch-depth: 0  # dev images name the latest release tag in their version
 
       - name: Get build information
@@ -66,7 +76,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-          SCHEDULE_TAG: ${{ steps.release_info.outputs.tag }}
+          SCHEDULE_TAG: ${{ needs.latest-release.outputs.tag }}
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -101,7 +111,7 @@ jobs:
             latest=false
           tags: |
             type=raw,value=latest,enable=${{ (github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease == false) || github.event_name == 'schedule' }}
-            type=raw,value=${{ steps.release_info.outputs.tag }},enable=${{ github.event_name == 'schedule' }}
+            type=raw,value=${{ needs.latest-release.outputs.tag }},enable=${{ github.event_name == 'schedule' }}
             type=ref,event=tag
             type=ref,event=branch,enable=${{ github.event_name == 'push' }}
             type=raw,value=alpha,enable=${{ github.event_name == 'release' && github.event.release.prerelease && contains(github.event.release.tag_name, '-alpha') }}
