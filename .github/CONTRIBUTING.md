@@ -56,7 +56,7 @@ and [Docker](https://www.docker.com) (or a local Redis ≥ 7.2). New to forks an
    This also sets up two git hooks: before every commit, ESLint fixes the staged files in `src/` and `test/` and stops
    the commit on errors it can't fix; every commit message is checked with commitlint.
 3. Create your configuration and fill in the `REQUIRED` block (see
-   [Configuration](https://github.com/twive-app/eventsub-gateway/blob/main/docs/CONFIGURATION.md)) –
+   [variables](https://docs.twive.app/eventsub-gateway/configuration/variables)) –
    `TWITCH_WEBHOOK_SECRET` can be generated with `openssl rand -hex 32`:
    ```bash
    cp .env.example .env
@@ -72,13 +72,14 @@ and [Docker](https://www.docker.com) (or a local Redis ≥ 7.2). New to forks an
    ```
 
 To get real events from Twitch, the gateway needs a tunnel like every gateway on your own computer, and to try it, the
-example client and the Twitch CLI help. Both are described in the setup guide – use `http://localhost:3000` and
+example client and the Twitch CLI help. Both are described in the docs – use `http://localhost:3000` and
 `ws://localhost:3001` instead of your domain:
 
-- [On your own computer](https://github.com/twive-app/eventsub-gateway/blob/main/docs/SETUP.md#on-your-own-computer) –
-  the tunnel and `TWITCH_WEBHOOK_CALLBACK_URL`
-- [Check that everything works](https://github.com/twive-app/eventsub-gateway/blob/main/docs/SETUP.md#6-check-that-everything-works)
-  – the example client and test webhooks with the Twitch CLI
+- [On your own computer](https://docs.twive.app/eventsub-gateway/self-hosting/docker-compose#on-your-own-computer) – the
+  tunnel and `TWITCH_WEBHOOK_CALLBACK_URL`
+- [Check that everything
+  works](https://docs.twive.app/eventsub-gateway/self-hosting/docker-compose#check-that-everything-works) – the example
+  client and test webhooks with the Twitch CLI
 
 **Commands:**
 
@@ -120,7 +121,9 @@ the tag.
    docker run --rm -d --name redis-test -p 6380:6379 redis:8.10.3-alpine
    TEST_REDIS_URL=redis://localhost:6380/0 bun run test
    ```
-5. **Update the docs** where users, operators or contributors notice the change – `README.md`, `docs/` or `.github/`.
+5. **Update the docs** where users, operators or contributors notice the change – `README.md` or `.github/` here,
+   the documentation at [docs.twive.app](https://docs.twive.app) in a pull request to
+   [twive-app/docs](https://github.com/twive-app/docs).
 6. **Commit** with a conventional commit message – see [the next section](#commit-messages).
 7. **Push** your branch to your fork and **open a pull request** against `dev` of `twive-app/eventsub-gateway`. Fill
    in the template – what changes, how you tested it and, if clients or operators have to do something, the upgrade
@@ -168,7 +171,8 @@ The gateway is configured only through environment variables. A new option needs
 3. the variable with a short comment and its default in
    [`.env.example`](https://github.com/twive-app/eventsub-gateway/blob/main/.env.example) – a test checks that every
    variable there has a mapping and the other way round
-4. a row in [`docs/CONFIGURATION.md`](https://github.com/twive-app/eventsub-gateway/blob/main/docs/CONFIGURATION.md)
+4. a row on the [variables](https://docs.twive.app/eventsub-gateway/configuration/variables) page in
+   [twive-app/docs](https://github.com/twive-app/docs)
 5. a variable in the
    [Pelican egg](https://github.com/twive-app/eventsub-gateway/blob/main/pelican/egg-eventsub-gateway.yaml)
 6. in `compose.yml` only as a commented example in the `x-common` block, if operators commonly set it
@@ -182,11 +186,11 @@ Structure.
 
 ### Changing the protocol
 
-The protocol is public API: `src/gateway/GatewayProtocol.ts` and
-[`docs/GATEWAY.md`](https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md) always change together.
-New opcodes, close codes, events and fields are added – existing numbers and names never change; a test fails when
-the tables in `docs/GATEWAY.md` don't match the code. Update `examples/eventsub-gateway-client.mjs` when clients have
-to react, and describe it in the upgrade notes.
+The protocol is public API: `src/gateway/GatewayProtocol.ts` and its
+[reference](https://docs.twive.app/eventsub-gateway/reference/payloads-and-opcodes) in
+[twive-app/docs](https://github.com/twive-app/docs) always change together. New opcodes, close codes, events and fields
+are added – existing numbers and names never change. Update `examples/eventsub-gateway-client.mjs` when clients have to
+react, and describe it in the upgrade notes.
 
 ## What happens after you open a pull request
 
@@ -243,9 +247,7 @@ itself, the [Twitch Developer Forums](https://discuss.dev.twitch.com) and the
 
 - [Codebase Structure](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CODEBASE.md) – folders, naming,
   beans, formatting, logging, Redis, EventSub
-- [Gateway](https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md) – the protocol clients speak
-- [Setup guide](https://github.com/twive-app/eventsub-gateway/blob/main/docs/SETUP.md) and
-  [Configuration](https://github.com/twive-app/eventsub-gateway/blob/main/docs/CONFIGURATION.md) – running the gateway
+- [Documentation](https://docs.twive.app) – the protocol clients speak, running and configuring the gateway
 - [Releasing](https://github.com/twive-app/eventsub-gateway/blob/main/.github/RELEASING.md) – versions and releases
   (for maintainers)
 - [Security Policy](https://github.com/twive-app/eventsub-gateway/blob/main/.github/SECURITY.md)

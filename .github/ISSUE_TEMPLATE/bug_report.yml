@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Bug reports should only be used for reporting issues with how the gateway works. For problems with setting it up, start with the [setup guide](https://github.com/twive-app/eventsub-gateway/blob/main/docs/SETUP.md) – it has a troubleshooting section. For configuration see the [README](https://github.com/twive-app/eventsub-gateway/blob/main/README.md), for connecting your client the [gateway documentation](https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md).
+        Bug reports should only be used for reporting issues with how the gateway works. For problems with setting it up, start with [troubleshooting](https://docs.twive.app/eventsub-gateway/operations/troubleshooting). For configuration see the [variables](https://docs.twive.app/eventsub-gateway/configuration/variables), for connecting your client the [reference](https://docs.twive.app/eventsub-gateway/reference/payloads-and-opcodes).
 
         **Found a security vulnerability?** Please don't open an issue – report it privately: https://github.com/twive-app/eventsub-gateway/security/advisories/new
 
@@ -73,6 +73,7 @@ body:
       label: Deployment
       description: How do you run the gateway?
       options:
+        - Cloud (gateway.twive.app)
         - Docker image
         - docker compose
         - Release binary
@@ -100,7 +101,7 @@ body:
     id: close-code
     attributes:
       label: Close Code
-      description: If the gateway closed the connection – the [close code](https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md#close-codes) and reason your client received.
+      description: If the gateway closed the connection – the [close code](https://docs.twive.app/eventsub-gateway/reference/close-codes) and reason your client received.
       placeholder: 4008 Heartbeat timed out
 
   - type: input

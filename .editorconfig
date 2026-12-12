@@ -395,7 +395,7 @@ ij_yaml_space_before_colon = false
 ij_yaml_spaces_within_braces = true
 ij_yaml_spaces_within_brackets = true
 
-# README, docs/, .github/ – trailing double spaces are line breaks in Markdown
+# README, .github/ – trailing double spaces are line breaks in Markdown
 [{*.md,*.markdown}]
 trim_trailing_whitespace = false
 ij_markdown_force_one_space_after_blockquote_symbol = true

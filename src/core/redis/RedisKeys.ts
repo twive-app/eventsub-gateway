@@ -17,7 +17,7 @@ function addressPart(addressKey: string): string {
 /**
  * Every Redis key and channel, by what it holds: `<entity>:<id>` for a record, `<entity>:<id>:<part>` for what belongs
  * to it, plural names (`apps`, `instances`) for the SETs that list them – Redis is never scanned. The table with types,
- * TTLs and owners is in docs/CONFIGURATION.md → Redis.
+ * TTLs and owners is on https://docs.twive.app/eventsub-gateway/configuration/redis#keys.
  */
 export const RedisKeys = {
     /** Sets the prefix of every key (REDIS_KEY_PREFIX) – called once before Redis is used. */

@@ -6,7 +6,7 @@ beforeEach((): void => {
     RedisKeys.setPrefix("");
 });
 
-// Every key of the schema with sample ids – the table in docs/CONFIGURATION.md lists the same ones.
+// Every key of the schema with sample ids – the table on docs.twive.app (configuration/redis → Keys) lists the same.
 function everyKey(): string[] {
     return [
         RedisKeys.meta.protocol(),

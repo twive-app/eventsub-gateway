@@ -31,45 +31,33 @@
 
 ## How it works
 
-```
-Twitch EventSub ──Webhook──▶ EventSub Gateway powered by twive.app ──WebSocket──▶ your app
-   (conduit)                            (Redis)             (e.g. wss://gateway.example.com)
-```
+<p align="center">
+  <img src="https://docs.twive.app/images/diagrams/gateway-flow.svg" alt="Twitch EventSub sends webhooks to the EventSub Gateway, which forwards the events to your app over a WebSocket" width="680"/>
+</p>
 
-One gateway serves any number of apps. Every app that connects brings its own Twitch client id
-and secret: the gateway sets up a conduit for it, subscribes to the events of every user who authorizes the app and
-forwards them over the WebSocket – the app needs no webhook endpoint, no conduit and no subscription calls of its own.
-One instance is enough for most; for more connections or no downtime on updates, run
-[several instances](docs/SETUP.md#several-instances) on the same Redis – `compose.yml` scales with one number.
+One gateway serves any number of apps. Every app that connects brings its own Twitch client id and secret: the gateway
+sets up a conduit for it, subscribes to the events of every user who authorizes the app and forwards them over the
+WebSocket – the app needs no webhook endpoint, no conduit and no subscription calls of its own ([how it
+works](https://docs.twive.app/eventsub-gateway/overview#how-it-works)).
 
-## Quick start
+## Get started
 
-You need a server with Docker, a domain with a reverse proxy (TLS) in front of the gateway and a webhook secret
-(`openssl rand -hex 32`):
+The gateway runs in two ways – same software, same protocol, only the URL changes ([cloud or
+self-hosted](https://docs.twive.app/eventsub-gateway/cloud-or-self-hosted)):
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/compose.yml
-curl -fsSLO https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/Caddyfile
-curl -fsSL https://raw.githubusercontent.com/twive-app/eventsub-gateway/main/.env.example -o .env
-# .env: TWITCH_WEBHOOK_CALLBACK_URL=https://api.example.com/twitch/webhook/callback, TWITCH_WEBHOOK_SECRET=…
-docker compose up -d
-```
+- **Cloud:** connect to `wss://gateway.twive.app/?v=1` – nothing to set up. The
+  [quickstart](https://docs.twive.app/eventsub-gateway/quickstart) takes you from a new Twitch application to the first
+  event.
+- **Self-hosted:** run it on your own server with [Docker
+  Compose](https://docs.twive.app/eventsub-gateway/self-hosting/docker-compose), as a [standalone
+  executable](https://docs.twive.app/eventsub-gateway/self-hosting/without-docker) or in the [Pelican
+  Panel](https://docs.twive.app/eventsub-gateway/self-hosting/pelican) – start with the
+  [requirements](https://docs.twive.app/eventsub-gateway/self-hosting/requirements).
 
-This starts the gateway (`ghcr.io/twive-app/eventsub-gateway:latest`) behind a small load balancer and a Redis with
-persistence. The ports `3000` (webhook, HTTP endpoints, `/health`) and `3001` (WebSocket) listen on `127.0.0.1` for
-your reverse proxy – the
-[setup guide](docs/SETUP.md) walks through the proxy, checking the setup and connecting the first app. Standalone
-executables for Linux are attached to every [release](https://github.com/twive-app/eventsub-gateway/releases), and for
-the [Pelican Panel](https://pelican.dev) there is an [egg](pelican/egg-eventsub-gateway.yaml)
-([setup](docs/SETUP.md#12-pelican-panel)). To try it or develop an app on your own computer, a tunnel replaces the
-server and the domain – see [On your own computer](docs/SETUP.md#on-your-own-computer).
-
-## Connect your app
-
-An app speaks a small, Discord-like protocol – HELLO, IDENTIFY, heartbeats, DISPATCH:
+An app speaks a small protocol – HELLO, IDENTIFY, heartbeats, DISPATCH:
 
 ```js
-const socket = new WebSocket("wss://gateway.example.com/?v=1");
+const socket = new WebSocket("wss://gateway.twive.app/?v=1");
 let seq = null;
 
 socket.onmessage = ({data}) => {
@@ -84,101 +72,85 @@ socket.onmessage = ({data}) => {
 };
 ```
 
-Reconnecting and RESUME without losing events are in the [protocol](docs/GATEWAY.md) and the complete
-[example client](examples/eventsub-gateway-client.mjs).
+Reconnecting and RESUME without losing events are in [sessions and
+resume](https://docs.twive.app/eventsub-gateway/guides/sessions-and-resume) and the complete [example
+client](https://docs.twive.app/eventsub-gateway/guides/example-client).
 
 ## Features
-
-Each point links to the details.
 
 **Events and sessions**
 
 - **One connection, every event:** every notification reaches all sessions of your application as `DISPATCH`, the
-  `event` object unchanged ([events](docs/GATEWAY.md#dispatch-events)). Several clients of the same app share one
-  conduit.
+  `event` object unchanged ([events](https://docs.twive.app/eventsub-gateway/reference/events)). Several clients of the
+  same app share one conduit.
 - **Two filters:** `subscriptionTypes` decides what your app subscribes to at all, `events` what reaches one session
-  ([subscriptionTypes or events?](docs/GATEWAY.md#subscriptiontypes-or-events)).
-- **Sharding for many channels:** split the channels of one app over several processes with `shard: [id, count]` –
-  every channel always reaches the same process, which one is `user id % count` ([sharding](docs/GATEWAY.md#sharding)).
-- **Nothing gets lost:** events carry gap-free sequence numbers; a dropped connection `RESUME`s within 2 minutes and
-  gets every missed event replayed (last 500), even across gateway restarts ([RESUME](docs/GATEWAY.md#resume-op-2)).
+  ([subscriptionTypes or
+  events?](https://docs.twive.app/eventsub-gateway/guides/identify-and-filters#subscriptiontypes-or-events)).
+- **Sharding for many channels:** split the channels of one app over several processes with `shard: [id, count]`
+  ([sharding](https://docs.twive.app/eventsub-gateway/guides/sharding)).
+- **Nothing gets lost:** events carry gap-free sequence numbers; a dropped connection `RESUME`s and gets every missed
+  event replayed, even across gateway restarts ([sessions and
+  resume](https://docs.twive.app/eventsub-gateway/guides/sessions-and-resume)).
 - **Everything for your own Helix calls:** READY hands over a valid app access token, the conduit id and the users who
-  authorized the app ([READY](docs/GATEWAY.md#ready-dispatch)); the token is renewed before it expires
-  ([RECONNECT](docs/GATEWAY.md#reconnect-op-6)).
+  authorized the app ([READY](https://docs.twive.app/eventsub-gateway/reference/ready)).
 
 **Subscriptions**
 
-- **Automatic per user:** when a user authorizes the app, the gateway subscribes to every event the granted scopes
-  allow – or only the types your app picked with `subscriptionTypes` – and tells your app with `USER_SUBSCRIBED` once
-  they arrive; when the user revokes it, the gateway forgets the user
-  ([USER_SUBSCRIBED](docs/GATEWAY.md#user_subscribed), [IDENTIFY](docs/GATEWAY.md#identify-op-1)).
-- **Chat as your bot:** with a `botUserId` the chat subscriptions use your bot account – and move to a new bot when it
-  changes ([IDENTIFY](docs/GATEWAY.md#identify-op-1)).
+- **Automatic per user:** when a user authorizes the app, the gateway subscribes to every event the granted scopes allow
+  – or only the types your app picked – and tells your app with `USER_SUBSCRIBED` ([event types and
+  scopes](https://docs.twive.app/eventsub-gateway/reference/event-types)).
+- **Chat as your bot:** with a `botUserId` the chat subscriptions use your bot account ([your
+  bot](https://docs.twive.app/eventsub-gateway/guides/identify-and-filters#your-bot)).
 - **Other channels:** subscribe to events that need no authorization (e.g. `stream.online`) for any channel, and list
-  every subscription with its cost ([HTTP endpoints](docs/GATEWAY.md#subscribing-to-other-channels-http)).
+  every subscription with its cost ([subscribing to other
+  channels](https://docs.twive.app/eventsub-gateway/guides/subscribing-to-other-channels)).
 - **Failures are reported, not hidden:** `SUBSCRIPTION_FAILED` and `SUBSCRIPTION_REVOKED` tell your app what Twitch
-  refused or revoked and why ([events](docs/GATEWAY.md#subscription_revoked)); the gateway warns when an app nears
-  Twitch's subscription limit.
+  refused or revoked and why ([gateway
+  events](https://docs.twive.app/eventsub-gateway/reference/events#gateway-events)).
 
 **Self-repair**
 
-- **Conduit check:** every 5 minutes while clients are connected, a disabled shard is enabled again, a deleted
-  conduit is replaced with all its subscriptions, and revoked authorization subscriptions are created again
-  ([How it works](docs/GATEWAY.md#how-it-works)).
-- **Revocations by reason:** subscriptions Twitch revoked although the user still authorizes the app (e.g. after a
-  password change) are created again; a deleted account is forgotten.
-- **Redis loss:** if Redis loses its data, the next IDENTIFY takes the users and subscriptions over from the old
-  conduit ([Redis](docs/CONFIGURATION.md#redis)).
+- **Conduit check:** while clients are connected, a disabled shard is enabled again, a deleted conduit is replaced with
+  all its subscriptions, and revoked authorization subscriptions are created again.
+- **Revocations by reason:** subscriptions Twitch revoked although the user still authorizes the app are created again;
+  a deleted account is forgotten.
+- **Redis loss:** the next IDENTIFY takes the users and subscriptions over from the old conduit.
 - **Restarts:** clients get RECONNECT and RESUME afterward; webhooks still being processed are finished first.
 
 **Security**
 
-- **Webhooks:** signature check, replay protection (10 minutes) and de-duplication of Twitch's retries.
+- **Webhooks:** signature check, replay protection and de-duplication of Twitch's retries.
 - **Credentials:** the client secret is never stored (only a keyed hash), secrets and tokens never appear in logs;
-  repeated wrong credentials block the address for a while.
-- **Limits:** message rate limit per connection, connection limits per address (IPv6 per prefix), slow clients are
-  disconnected before they miss more than they can RESUME ([connection limits](docs/SETUP.md#connection-limits),
-  [client addresses](docs/SETUP.md#client-addresses-trusted_proxies)).
+  repeated wrong credentials block the address for a while ([your client
+  secret](https://docs.twive.app/eventsub-gateway/overview#your-client-secret)).
+- **Limits:** message rate limit per connection, connection limits per address, slow clients are disconnected before
+  they miss more than they can RESUME ([limits](https://docs.twive.app/eventsub-gateway/configuration/limits)).
 - **Supply chain:** images and release binaries carry a signed build provenance (`gh attestation verify`), images an
   SBOM; a dependency audit and an image scan run in CI.
 
-**Operations**
+**Self-hosting**
 
-- **Easy to run:** one Docker image (`linux/amd64`, `linux/arm64`), standalone Linux executables or a Pelican egg
-  ([setup guide](docs/SETUP.md)).
-- **Monitoring:** `GET /health`, a Docker `HEALTHCHECK`, push monitoring for Uptime Kuma & co., Prometheus metrics and
-  JSON logs ([monitoring](docs/SETUP.md#10-monitoring)).
-- **Cleans up after itself:** the conduit of an app without clients is deleted after 30 days, the whole app after 180
-  ([inactive apps](docs/SETUP.md#inactive-apps)).
-- **Paces itself:** every instance shares one request bucket per app with Twitch's rate limit, so subscribing
-  thousands of users waits instead of failing – and IDENTIFY always keeps a reserve
-  ([Twitch's rate limit](docs/SETUP.md#twitchs-rate-limit)).
-
-## Versions
-
-The latest release is shown by the badge above; every release lists its changes in the
-[release notes](https://github.com/twive-app/eventsub-gateway/releases).
-
-| Channel     | Docker image                                                     | For                                                      |
-|-------------|------------------------------------------------------------------|----------------------------------------------------------|
-| Stable      | `ghcr.io/twive-app/eventsub-gateway:latest` or a fixed `:vX.Y.Z` | production – pin `vX.Y.Z` to update on your own schedule |
-| Prerelease  | `:beta`, `:rc`, `:alpha`                                         | trying the next version                                  |
-| Development | `:dev` (latest commit on `dev`)                                  | testing – may break at any time                          |
-
-All tags are explained in the [setup guide](docs/SETUP.md#image-tags); the version of a running gateway is in its start
-log, in `GET /health` and in `gateway --version`.
+- **Easy to run:** one Docker image (`linux/amd64`, `linux/arm64`), standalone Linux executables or a Pelican egg;
+  [several instances](https://docs.twive.app/eventsub-gateway/self-hosting/several-instances) on one Redis act as one
+  gateway.
+- **Monitoring:** `GET /health`, push monitoring, Prometheus metrics and JSON logs
+  ([monitoring](https://docs.twive.app/eventsub-gateway/operations/monitoring)).
+- **Cleans up and paces itself:** inactive apps are removed, and every instance shares Twitch's rate limit per app
+  ([limits](https://docs.twive.app/eventsub-gateway/configuration/limits)).
 
 ## Documentation
 
-| Document                                | Content                                                                                                                                   |
-|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| [Setup guide](docs/SETUP.md)            | Run your own gateway – Docker, reverse proxy, updating, monitoring, troubleshooting                                                       |
-| [Configuration](docs/CONFIGURATION.md)  | Every environment variable and the Redis requirements                                                                                     |
-| [Gateway](docs/GATEWAY.md)              | Connect a client: payloads, opcodes, events, RESUME, close codes – plus a complete [example client](examples/eventsub-gateway-client.mjs) |
-| [Contributing](.github/CONTRIBUTING.md) | Development setup, scripts, commit rules, pull requests                                                                                   |
-| [Codebase](.github/CODEBASE.md)         | Project structure and code conventions                                                                                                    |
-| [Releasing](.github/RELEASING.md)       | Release process, image tags and automatic builds (maintainers)                                                                            |
-| [Security](.github/SECURITY.md)         | Report vulnerabilities privately, not as an issue                                                                                         |
+The documentation lives at **[docs.twive.app](https://docs.twive.app/eventsub-gateway/overview)** – for app developers
+and for running your own gateway. Versions and image tags are under
+[updating](https://docs.twive.app/eventsub-gateway/operations/updating), every release lists its changes in the [release
+notes](https://github.com/twive-app/eventsub-gateway/releases).
+
+| Document                                | Content                                                        |
+|-----------------------------------------|----------------------------------------------------------------|
+| [Contributing](.github/CONTRIBUTING.md) | Development setup, scripts, commit rules, pull requests        |
+| [Codebase](.github/CODEBASE.md)         | Project structure and code conventions                         |
+| [Releasing](.github/RELEASING.md)       | Release process, image tags and automatic builds (maintainers) |
+| [Security](.github/SECURITY.md)         | Report vulnerabilities privately, not as an issue              |
 
 ## Contributing
 

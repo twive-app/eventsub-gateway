@@ -13,7 +13,7 @@ export enum GatewayOpCode {
     InvalidSession = 7,
 }
 
-/** Close codes of the gateway (4000–4012), documented in docs/GATEWAY.md. */
+/** Close codes of the gateway (4000–4013), documented on docs.twive.app → eventsub-gateway/reference/close-codes. */
 export enum GatewayCloseCode {
     UnknownError = 4000,
     UnknownOpCode = 4001,

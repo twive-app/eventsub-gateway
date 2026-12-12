@@ -29,12 +29,13 @@ Closes #
   [Contributing Guide](https://github.com/twive-app/eventsub-gateway/blob/main/.github/CONTRIBUTING.md))
 - [ ] `bun run typecheck`, `bun run lint:check` and `bun test` (with `TEST_REDIS_URL`) pass – new code comes with
   tests, the CI needs at least 90 % coverage in total
-- [ ] Protocol changes are in `src/gateway/GatewayProtocol.ts` and `docs/GATEWAY.md` together – opcodes and close codes
-  are never renumbered, `examples/eventsub-gateway-client.mjs` is updated when clients have to react
+- [ ] Protocol changes are in `src/gateway/GatewayProtocol.ts` and the reference on docs.twive.app together – opcodes
+      and close codes are never renumbered, `examples/eventsub-gateway-client.mjs` is updated when clients have to react
 - [ ] A new or changed environment variable is in `ConfigSchema.ts`, `EnvMapping.ts`, `.env.example`,
-  `docs/CONFIGURATION.md` and `pelican/egg-eventsub-gateway.yaml`
+  `pelican/egg-eventsub-gateway.yaml` and the variables page on docs.twive.app
 - [ ] A new EventSub type or scope is in `EventSubScopeRules.ts` with the highest version Twitch offers, and has a test
-- [ ] Docs are updated where users, operators or contributors notice the change (`README.md`, `docs/`, `.github/`)
+- [ ] Docs are updated where users, operators or contributors notice the change (`README.md`, `.github/`,
+      docs.twive.app)
 - [ ] The version in `package.json` stays `0.0.0` – releases take it from the tag
 - [ ] No secrets – client secrets, tokens or the webhook secret – in code, logs, tests or screenshots
 - [ ] Made with AI help (e.g. Claude Code)? Then I have reviewed every change myself – leave unchecked if not

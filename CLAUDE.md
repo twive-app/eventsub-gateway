@@ -14,10 +14,10 @@ use them.
 
 | Topic                                          | Document                                                               |
 |------------------------------------------------|------------------------------------------------------------------------|
-| What the gateway does, quick start             | `README.md`                                                            |
-| Running it (Docker, proxy, monitoring)         | `docs/SETUP.md`                                                        |
-| Every environment variable, Redis              | `docs/CONFIGURATION.md`                                                |
-| The WebSocket protocol for app developers      | `docs/GATEWAY.md`, `examples/eventsub-gateway-client.mjs`              |
+| What the gateway does, links to the docs       | `README.md`                                                            |
+| Cloud, self-hosting, configuration, protocol   | https://docs.twive.app – repository `twive-app/docs`, checked out next |
+|                                                | to this one as `../docs`                                               |
+| The example client                             | `examples/eventsub-gateway-client.mjs`                                 |
 | Setup for contributors, commits, pull requests | `.github/CONTRIBUTING.md`                                              |
 | Structure and code conventions                 | `.github/CODEBASE.md` – an overview; the rules are in the skills below |
 | Versions, releases, workflows                  | `.github/RELEASING.md`                                                 |
@@ -66,8 +66,8 @@ TypeScript 7.
   (`LockService`), instances reach each other only through their inbox (`InstanceManager.send`).
 - **Secrets:** never log, store or print client secrets, tokens or the webhook secret in plain text. Never read,
   print or commit `.env` or other real credentials.
-- **Public API:** the protocol (`GatewayProtocol.ts` + `docs/GATEWAY.md`) and the environment variables are public –
-  add, never renumber or rename. Breaking changes go into the *Upgrade notes* of the pull request.
+- **Public API:** the protocol (`GatewayProtocol.ts` + its reference on docs.twive.app) and the environment variables
+  are public – add, never renumber or rename. Breaking changes go into the *Upgrade notes* of the pull request.
 - **Version:** `package.json` keeps `"version": "0.0.0"`; releases take the version from the git tag.
 
 ## Git workflow

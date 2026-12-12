@@ -224,7 +224,8 @@ the rules below apply to both formats.
 2. an entry in `EnvMapping.ts` (`SECTION_KEY` in upper snake case, the right parser, `file: true` for secrets)
 3. the variable with a comment and its default in the right block of `.env.example` –
    `test/unit/core/config/ConfigManager.test.ts` fails when `.env.example` and `envMappings` differ
-4. a row in the matching section of `docs/CONFIGURATION.md` (and `docs/SETUP.md` where operators need to know it)
+4. a row in the matching section of docs.twive.app → `configuration/variables` (and the self-hosting or operations
+   page where operators need to know it) – in the repository `twive-app/docs`
 5. a variable in `pelican/egg-eventsub-gateway.yaml`
 6. in `compose.yml` only as a commented example in the `x-common` block, if operators commonly set it
 
@@ -272,7 +273,7 @@ eventsub:message:<messageId>                    STRING  webhook de-duplication (
 - Only `…Store` beans use `RedisClient`, each for its own keys (last column). Keys only from `RedisKeys` (also in Lua:
   pass them as `KEYS`), never string templates; `RedisKeys` adds `REDIS_KEY_PREFIX`. Sessions reference their app only
   by `clientId`. A new key goes into `RedisKeys`, its store, `test/unit/core/redis/RedisKeys.test.ts`, this list and
-  the table in `docs/CONFIGURATION.md` → Redis.
+  the table on docs.twive.app → `configuration/redis` → Keys.
 - A store never touches another store's keys. An atomic operation across two stores uses the other store's `add…()`
   helper inside one transaction (`ConnectionStore.addPromotion` in `SessionStore`).
 - **Never `MULTI`/`EXEC`** – Bun shares one connection between all callers. `transaction(build)` runs the commands

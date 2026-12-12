@@ -1,5 +1,6 @@
 # Load balancer of compose.yml (the `loadbalancer` service): spreads requests and WebSockets over every container of
-# `eventsub-gateway` – with one instance it only forwards. TLS stays with your reverse proxy (docs/SETUP.md, section 5).
+# `eventsub-gateway` – with one instance it only forwards. TLS stays with your reverse proxy (see
+# docs.twive.app/eventsub-gateway/self-hosting/reverse-proxy).
 {
 	auto_https off
 	admin off

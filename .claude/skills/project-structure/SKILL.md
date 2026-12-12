@@ -160,7 +160,7 @@ test/
 ├── unit/                                    one class at a time, same tree as src/
 ├── flows/                                   the gateway as a whole against TwitchMockup (<Topic>.test.ts)
 ├── integration/                             the Redis code against TEST_REDIS_URL, same tree as src/ (TestRedis.ts)
-└── docs/                                    the docs against the code (GATEWAY.md tables, this src/ tree)
+└── docs/                                    the docs against the code (this src/ tree)
 ```
 
 A moved or renamed class moves its test too: `test/unit/<same path>/<Class>.test.ts` with `describe("<Class>", …)`.

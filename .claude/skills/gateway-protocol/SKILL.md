@@ -1,13 +1,13 @@
 ---
 name: gateway-protocol
-description: The WebSocket protocol of the EventSub Gateway and its implementation – frame format, opcodes, close codes 4000–4013, IDENTIFY and READY, sharding, RESUME and the replay buffer, sequence numbers, heartbeats, RECONNECT, INVALID_SESSION, gateway events (USER_SUBSCRIBED, SUBSCRIPTION_FAILED, SUBSCRIPTION_REVOKED), the session invariants and how to change the protocol without breaking clients. Use when touching src/gateway/, docs/GATEWAY.md or the example client, or when answering how clients connect.
+description: The WebSocket protocol of the EventSub Gateway and its implementation – frame format, opcodes, close codes 4000–4013, IDENTIFY and READY, sharding, RESUME and the replay buffer, sequence numbers, heartbeats, RECONNECT, INVALID_SESSION, gateway events (USER_SUBSCRIBED, SUBSCRIPTION_FAILED, SUBSCRIPTION_REVOKED), the session invariants and how to change the protocol without breaking clients. Use when touching src/gateway/, the protocol reference on docs.twive.app or the example client, or when answering how clients connect.
 ---
 
 # Gateway protocol
 
-The protocol is **public API**. `src/gateway/GatewayProtocol.ts` (the code) and `docs/GATEWAY.md` (the docs for app
-developers, with the client in `examples/eventsub-gateway-client.mjs`) always describe the same protocol – change them
-together.
+The protocol is **public API**. `src/gateway/GatewayProtocol.ts` (the code) and the docs for app developers on
+docs.twive.app (`eventsub-gateway/reference/` and `guides/` in the repository `twive-app/docs`, with the client in
+`examples/eventsub-gateway-client.mjs`) always describe the same protocol – change them together.
 
 ## Components
 
@@ -83,8 +83,8 @@ resumable for `GATEWAY_RESUME_TIMEOUT`.
 - **Every `sessionDispatcher.dispatch()` names the channel of the event** (`routingUserId`, null = no channel →
   shard 0): Twitch events by `EventSubSubscriptionHelper.getRoutingUserId(subscription, event)` (the condition's
   broadcaster/user, a raid's `to_`/`from_`, the event's `user_id` for authorization grant/revoke), gateway events by
-  their user. `GatewayProtocol.shardOf(userId, count)` = user id % count (BigInt) is public API – docs/GATEWAY.md →
-  Sharding documents it for clients, never change it. The dispatch script computes the same remainder digit by digit
+  their user. `GatewayProtocol.shardOf(userId, count)` = user id % count (BigInt) is public API – docs.twive.app →
+  `guides/sharding` documents it for clients, never change it. The dispatch script computes the same remainder digit by digit
   (Lua numbers can't hold every id). An event no session took counts as `events_unrouted`.
 
 ## Session invariants – keep them
@@ -159,9 +159,9 @@ changing its meaning is breaking.
 4. **Close code:** the next free number (never renumber, no gaps); decide about `sessionInvalidatingCloseCodes`.
 5. **Breaking change:** bump `GatewayProtocol.version`, keep the old version working through `?v=`, document both.
 6. New settings go into the `gateway` section of the configuration (checklist in `code-conventions`).
-7. Every change: `docs/GATEWAY.md` (tables, payload examples, close code table with the reconnect behaviour) –
-   `test/docs/GatewayDocs.test.ts` fails when its opcode, close code or event tables don't match the code –, the
-   example client when clients have to react, tests, and the *Upgrade notes* of the pull request.
+7. Every change: the reference on docs.twive.app (payloads and opcodes, close codes with the reconnect behaviour,
+   events, payload examples) in a pull request to `twive-app/docs`, the example client when clients have to react,
+   tests, and the *Upgrade notes* of the pull request.
 
 ## Trying it by hand
 

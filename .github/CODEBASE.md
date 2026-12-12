@@ -114,7 +114,7 @@ test/
 ├── flows/        the gateway as a whole against TwitchMockup (setup, authorization, public subscriptions, conduit
 │                 check, Redis loss, cleanup, subscription limit, rate limit, metrics)
 ├── integration/  the Redis code against a real Redis, same structure as src/ – TestRedis.ts connects
-└── docs/         the docs against the code: the tables of docs/GATEWAY.md, the src/ tree of the project-structure skill
+└── docs/         the docs against the code: the src/ tree of the project-structure skill
 ```
 
 A bug fix comes with a test that fails without it. How to write each kind, with examples:
@@ -132,4 +132,5 @@ goes through the app's request bucket in Redis:
 [`twitch-eventsub` → Twitch's rate limit](../.claude/skills/twitch-eventsub/SKILL.md#twitchs-rate-limit).
 
 The WebSocket protocol is public API – how to change it:
-[`gateway-protocol`](../.claude/skills/gateway-protocol/SKILL.md) and [`docs/GATEWAY.md`](../docs/GATEWAY.md).
+[`gateway-protocol`](../.claude/skills/gateway-protocol/SKILL.md) and the
+[reference](https://docs.twive.app/eventsub-gateway/reference/payloads-and-opcodes) on docs.twive.app.

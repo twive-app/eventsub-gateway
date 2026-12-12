@@ -5,8 +5,9 @@ description: How the EventSub Gateway is built, shipped and released – the CLI
 
 # Build and release
 
-The full maintainer process is in `.github/RELEASING.md`, the operator docs in `docs/SETUP.md`. This skill is the
-summary for changing those parts – keep both in sync with it. Configuration options are in `code-conventions`.
+The full maintainer process is in `.github/RELEASING.md`, the operator docs on docs.twive.app (`self-hosting/`,
+`operations/` in the repository `twive-app/docs`). This skill is the summary for changing those parts – keep both in
+sync with it. Configuration options are in `code-conventions`.
 
 ## Versions
 
@@ -49,7 +50,7 @@ bun build src/index.ts --compile --target=<bun-linux-x64-baseline|bun-linux-arm6
   `EXPOSE 3000 3001`, `STOPSIGNAL SIGTERM`, `HEALTHCHECK CMD ["/app/gateway", "healthcheck"]` – no shell, no `RUN`.
 - PID 1 is the gateway: SIGTERM runs the shutdown hooks (RECONNECT + 1012, sessions stay resumable). No `tini`.
 - `.dockerignore` is an allowlist (`package.json`, `bun.lock`, `tsconfig.json`, `src/`).
-- Image: `ghcr.io/twive-app/eventsub-gateway`; tags in `docs/SETUP.md` → Image tags.
+- Image: `ghcr.io/twive-app/eventsub-gateway`; tags on docs.twive.app → `operations/updating` → Image tags.
 
 ## `compose.yml` and the Pelican egg
 
@@ -59,11 +60,11 @@ bun build src/index.ts --compile --target=<bun-linux-x64-baseline|bun-linux-arm6
   network, read-only with tmpfs, healthcheck), `loadbalancer` (Caddy, publishes both ports on `127.0.0.1` – the
   host ports from `SERVER_PORT`/`GATEWAY_PORT` in `.env`, inside the containers fixed `3000`/`3001` –, mounts the
   `Caddyfile` next to it – dynamic A upstreams of the service, `least_conn`) and `redis` with AOF. Operators
-  download `compose.yml` and `Caddyfile` together (README, `docs/SETUP.md` section 4). Dependabot updates the Caddy
+  download `compose.yml` and `Caddyfile` together (docs.twive.app → `self-hosting/docker-compose`). Dependabot updates the Caddy
   and Redis images. Renaming a service orphans the container of existing installs (`--remove-orphans`, mention it in
   the release notes). A value under `environment` overrides `.env` – an empty one would hide the `.env` value.
 - `pelican/egg-eventsub-gateway.yaml`: every operator variable (`env_variable`, default, rules, `user_editable`), the
-  primary allocation as `SERVER_PORT`; see `docs/SETUP.md` → Pelican Panel.
+  primary allocation as `SERVER_PORT`; see docs.twive.app → `self-hosting/pelican`.
 
 ## Workflows (`.github/workflows/`)
 

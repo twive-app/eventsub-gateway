@@ -9,8 +9,8 @@
 
 x-common:
   # How many gateway instances run behind the bundled load balancer – they share Redis and act as one gateway (see
-  # "Several instances" in docs/SETUP.md). `docker compose up -d --scale eventsub-gateway=3` changes it until the next
-  # `docker compose up -d`; set it here to keep it.
+  # docs.twive.app/eventsub-gateway/self-hosting/several-instances). `docker compose up -d --scale eventsub-gateway=3`
+  # changes it until the next `docker compose up -d`; set it here to keep it.
   instances: &instances 1
 
   eventsub-gateway:
@@ -74,7 +74,8 @@ services:
         condition: service_healthy
 
   # Spreads requests and WebSockets over every container of `eventsub-gateway` (configured in the Caddyfile) – with one
-  # instance it only forwards. TLS stays with your reverse proxy (docs/SETUP.md, section 5).
+  # instance it only forwards. TLS stays with your reverse proxy (see
+  # docs.twive.app/eventsub-gateway/self-hosting/reverse-proxy).
   loadbalancer:
     image: caddy:2.11.7-alpine
     restart: unless-stopped

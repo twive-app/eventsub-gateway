@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/twive-app/twitch-dev-types/issues
     about: All Twitch related types come from the twitch-dev-types package – please report problems with them there.
   - name: Gateway documentation
-    url: https://github.com/twive-app/eventsub-gateway/blob/main/docs/GATEWAY.md
-    about: Opcodes, close codes, IDENTIFY/RESUME and dispatch events of the WebSocket gateway.
+    url: https://docs.twive.app/eventsub-gateway/overview
+    about: Cloud or self-hosted, setup, configuration and the WebSocket protocol – opcodes, close codes, IDENTIFY/RESUME and events.
